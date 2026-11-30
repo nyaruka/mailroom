@@ -428,7 +428,7 @@ func LoadOrg(ctx context.Context, cfg *runtime.Config, db *sql.DB, orgID OrgID) 
 // GetOrgIDFromUUID gets an org ID from a UUID (returns NilOrgID if not found)
 func GetOrgIDFromUUID(ctx context.Context, db *sql.DB, orgUUID OrgUUID) (OrgID, error) {
 	var orgID OrgID
-	err := db.QueryRowContext(ctx, `SELECT id FROM orgs_org WHERE is_active = TRUE AND uuid = $1`, orgUUID).Scan(&orgID)
+	err := db.QueryRowContext(ctx, `SELECT id FROM orgs_org WHERE deleted_on IS NULL AND uuid = $1`, orgUUID).Scan(&orgID)
 	if err != nil && err != sql.ErrNoRows {
 		return NilOrgID, fmt.Errorf("error getting org id by uuid: %w", err)
 	}
@@ -436,7 +436,7 @@ func GetOrgIDFromUUID(ctx context.Context, db *sql.DB, orgUUID OrgUUID) (OrgID, 
 	return orgID, nil
 }
 
-const sqlSelectActiveOrgIDs = `SELECT id FROM orgs_org WHERE is_active = TRUE ORDER BY id`
+const sqlSelectActiveOrgIDs = `SELECT id FROM orgs_org WHERE deleted_on IS NULL ORDER BY id`
 
 // GetActiveOrgIDs returns the IDs of all active orgs
 func GetActiveOrgIDs(ctx context.Context, db Queryer) ([]OrgID, error) {
