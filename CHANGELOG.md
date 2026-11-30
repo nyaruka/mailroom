@@ -1,3 +1,7 @@
+## v26.3.167 (2026-11-30)
+ * Also write webhook call logs to DynamoDB
+ * Update test database dump
+
 ## v26.3.166 (2026-11-30)
  * Use deleted_on to tell whether a workspace is active
  * Record a relayer sync even when its request context has been canceled
