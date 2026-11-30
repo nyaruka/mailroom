@@ -14,7 +14,7 @@ import (
 const (
 	WebhookLogTypeCalled svclogs.Type = "webhook_called"
 
-	webhookLogDynamoTTL = time.Hour * 24 * 3
+	webhookLogDynamoTTL = time.Hour * 24 * 7
 )
 
 // WebhookLog stores the HTTP log of a webhook call made by a flow.

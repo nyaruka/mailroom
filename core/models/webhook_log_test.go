@@ -67,7 +67,7 @@ func TestWebhookLog(t *testing.T) {
 	require.NoError(t, err)
 	if assert.NotNil(t, item) {
 		assert.Equal(t, int(testdb.Org1.ID), item.OrgID)
-		assert.Equal(t, time.Date(2025, 5, 4, 12, 31, 0, 0, time.UTC).Add(time.Hour*24*3), item.TTL.UTC())
+		assert.Equal(t, time.Date(2025, 5, 4, 12, 31, 0, 0, time.UTC).Add(time.Hour*24*7), item.TTL.UTC())
 		assert.Equal(t, map[string]any{
 			"type":       "webhook_called",
 			"flow_uuid":  string(testdb.Favorites.UUID),
