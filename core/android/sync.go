@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/uuids"
@@ -17,6 +18,9 @@ import (
 // the most messages we'll offer a relayer in a single sync. There's no limit on how many can be queued for it, but a
 // relayer syncs continuously so a huge response just delays the first send - it'll come back for the rest.
 const outboxLimit = 1000
+
+// how long we give saving a sync once the request's own context may have run out
+const saveTimeout = 15 * time.Second
 
 // the channel event types a relayer can report - it only knows about calls, so anything else it sent would be a
 // device we don't understand rather than something worth recording
@@ -178,6 +182,10 @@ func ProcessSync(ctx context.Context, rt *runtime.Runtime, channel *models.Andro
 // saveSync records a sync as its channel's latest and adds it to the channel's history. It's only bookkeeping, so a
 // failure is logged rather than failing the sync, which would make the device resend everything.
 func saveSync(ctx context.Context, rt *runtime.Runtime, channel *models.AndroidChannel, sync *models.AndroidSync) {
+	// a sync that failed because its request timed out or the device hung up is the one we most want recorded
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+
 	if err := sync.UpdateChannelSyncState(ctx, rt.DB); err != nil {
 		slog.Error("error updating channel sync state", "channel_id", channel.ID, "error", err)
 	}
