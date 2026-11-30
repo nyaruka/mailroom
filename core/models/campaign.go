@@ -236,11 +236,11 @@ SELECT ROW_TO_JSON(r) FROM (SELECT
         SELECT e.id, e.uuid, e.event_type, e.status, e.fire_version, e.start_mode, e.relative_to_id, f.key AS relative_to_key, e.offset, e.unit, e.delivery_hour, e.flow_id, e.translations, e.base_language, e.template_id, e.template_variables
           FROM campaigns_campaignevent e
           JOIN contacts_contactfield f ON f.id = e.relative_to_id
-         WHERE e.campaign_id = c.id AND e.is_active = TRUE AND f.is_active = TRUE
+         WHERE e.campaign_id = c.id AND e.is_active = TRUE AND f.deleted_on IS NULL
       ORDER BY e.relative_to_id, e.offset
     ) evs) AS points
  FROM campaigns_campaign c
-WHERE c.org_id = $1 AND c.is_active = TRUE AND c.is_archived = FALSE
+WHERE c.org_id = $1 AND c.deleted_on IS NULL AND c.is_archived = FALSE
 ) r;`
 
 // ScheduleCampaignPoint calculates event fires for new or updated campaign points

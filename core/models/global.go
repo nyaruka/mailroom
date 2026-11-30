@@ -32,6 +32,6 @@ const sqlSelectGlobalsByOrg = `
 SELECT ROW_TO_JSON(r) FROM (
       SELECT g.key as key, g.name as name, g.value as value
         FROM globals_global g
-       WHERE org_id = $1 AND is_active = TRUE
+       WHERE org_id = $1 AND deleted_on IS NULL
     ORDER BY key ASC
 ) r;`
