@@ -32,10 +32,10 @@ func TestDeindex(t *testing.T) {
 	_, rt := testsuite.Runtime(t)
 
 	defer func() {
-		rt.DB.MustExec(`UPDATE orgs_org SET is_active = TRUE, deleted_on = NULL WHERE id = $1`, testdb.Org1.ID)
+		rt.DB.MustExec(`UPDATE orgs_org SET deleted_on = NULL WHERE id = $1`, testdb.Org1.ID)
 	}()
 
-	rt.DB.MustExec(`UPDATE orgs_org SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Org1.ID)
+	rt.DB.MustExec(`UPDATE orgs_org SET deleted_on = NOW() WHERE id = $1`, testdb.Org1.ID)
 
 	testsuite.RunWebTests(t, rt, "testdata/deindex.json")
 

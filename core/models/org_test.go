@@ -82,7 +82,7 @@ func TestGetOrgIDFromUUID(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// mark org 2 deleted
-	rt.DB.MustExec(`UPDATE orgs_org SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Org2.ID)
+	rt.DB.MustExec(`UPDATE orgs_org SET deleted_on = NOW() WHERE id = $1`, testdb.Org2.ID)
 
 	orgID, err := models.GetOrgIDFromUUID(ctx, rt.DB.DB, models.OrgUUID(testdb.Org1.UUID))
 	require.NoError(t, err)
