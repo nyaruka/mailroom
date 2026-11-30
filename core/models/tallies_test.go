@@ -190,7 +190,7 @@ func TestTallyStore(t *testing.T) {
 	rt.DB.MustExec(`DELETE FROM orgs_orgtally WHERE org_id = $1 AND scope = 'segment:a:b'`, org2)
 
 	// nothing is written for an org which isn't active, or doesn't exist, but the rest of the batch is
-	rt.DB.MustExec(`UPDATE orgs_org SET is_active = FALSE WHERE id = $1`, org2)
+	rt.DB.MustExec(`UPDATE orgs_org SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, org2)
 
 	write(7, map[string]int64{
 		models.TallyField(org1, "foo", time.Time{}):   1,

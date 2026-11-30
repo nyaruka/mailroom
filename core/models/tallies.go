@@ -212,23 +212,24 @@ type tallyTable struct {
 	sqlDeleteZero string
 }
 
-func newTallyTable(table, ownerCol, ownerTable string) *tallyTable {
+// ownerActive is the condition on the owner table, aliased as o, which an owner must meet for its tallies to be written
+func newTallyTable(table, ownerCol, ownerTable, ownerActive string) *tallyTable {
 	return &tallyTable{
 		// expiry is set by every write so that an undated tally's is extended by each one
 		sqlUpsert: fmt.Sprintf(`
 INSERT INTO %[1]s AS t (%[2]s, scope, count, expires_on)
      SELECT u.owner_id, u.scope, u.count, u.expires_on
        FROM unnest($1::bigint[], $2::text[], $3::bigint[], $4::date[]) AS u(owner_id, scope, count, expires_on)
-       JOIN %[3]s o ON o.id = u.owner_id AND o.is_active
+       JOIN %[3]s o ON o.id = u.owner_id AND %[4]s
    ORDER BY u.owner_id, u.scope
-ON CONFLICT (%[2]s, scope) DO UPDATE SET count = t.count + excluded.count, expires_on = excluded.expires_on`, table, ownerCol, ownerTable),
+ON CONFLICT (%[2]s, scope) DO UPDATE SET count = t.count + excluded.count, expires_on = excluded.expires_on`, table, ownerCol, ownerTable, ownerActive),
 
 		// a separate statement because a data-modifying CTE can't safely delete rows which the same statement's upsert
 		// modified
 		sqlDeleteZero: fmt.Sprintf(`
 DELETE FROM %[1]s t
       USING unnest($1::bigint[], $2::text[]) AS u(owner_id, scope), %[3]s o
-      WHERE t.%[2]s = u.owner_id AND t.scope = u.scope AND t.count = 0 AND o.id = t.%[2]s AND o.is_active`, table, ownerCol, ownerTable),
+      WHERE t.%[2]s = u.owner_id AND t.scope = u.scope AND t.count = 0 AND o.id = t.%[2]s AND %[4]s`, table, ownerCol, ownerTable, ownerActive),
 	}
 }
 
@@ -237,10 +238,10 @@ var tallyTables = []struct {
 	owner tallyOwner
 	table *tallyTable
 }{
-	{tallyOwnerOrg, newTallyTable("orgs_orgtally", "org_id", "orgs_org")},
-	{tallyOwnerFlow, newTallyTable("flows_flowtally", "flow_id", "flows_flow")},
-	{tallyOwnerChannel, newTallyTable("channels_channeltally", "channel_id", "channels_channel")},
-	{tallyOwnerArticle, newTallyTable("knowledge_articletally", "article_id", "knowledge_article")},
+	{tallyOwnerOrg, newTallyTable("orgs_orgtally", "org_id", "orgs_org", "o.deleted_on IS NULL")},
+	{tallyOwnerFlow, newTallyTable("flows_flowtally", "flow_id", "flows_flow", "o.is_active")},
+	{tallyOwnerChannel, newTallyTable("channels_channeltally", "channel_id", "channels_channel", "o.is_active")},
+	{tallyOwnerArticle, newTallyTable("knowledge_articletally", "article_id", "knowledge_article", "o.is_active")},
 }
 
 // tallyRows are the amounts to write to a tally table

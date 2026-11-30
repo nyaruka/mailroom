@@ -28,7 +28,7 @@ type deindexRequest struct {
 func handleDeindex(ctx context.Context, rt *runtime.Runtime, r *deindexRequest) (any, int, error) {
 	// check that org exists and is not active
 	var isActive bool
-	if err := rt.DB.Get(&isActive, `SELECT is_active FROM orgs_org WHERE id = $1`, r.OrgID); err != nil {
+	if err := rt.DB.Get(&isActive, `SELECT deleted_on IS NULL FROM orgs_org WHERE id = $1`, r.OrgID); err != nil {
 		return nil, 0, fmt.Errorf("error querying org #%d: %w", r.OrgID, err)
 	}
 	if isActive {
