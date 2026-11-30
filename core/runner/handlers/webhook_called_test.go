@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/nyaruka/gocommon/aws/dynamo/dyntest"
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/httpx"
@@ -49,6 +51,18 @@ func TestWebhookCalled(t *testing.T) {
 	rt.DB.MustExec(`INSERT INTO api_resthooksubscriber(is_active, created_on, modified_on, target_url, created_by_id, modified_by_id, resthook_id) VALUES(TRUE, NOW(), NOW(), 'http://rapidpro.io/?unsub=1', 1, 1, 30000);`)
 
 	runTests(t, rt, "testdata/webhook_called.json")
+
+	// each call is also logged to DynamoDB against the org
+	rt.Dynamo.Main.Flush()
+	codes := []int{}
+	for _, item := range dyntest.ScanAll(t, rt.Dynamo.Main.Client(), rt.Dynamo.Main.Table()) {
+		if strings.HasPrefix(item.PK, "org#bf0514a5-9407-44c9-b0f9-3f36f9c18414#whk#") {
+			data, err := item.GetData()
+			require.NoError(t, err)
+			codes = append(codes, int(data["http_logs"].([]any)[0].(map[string]any)["status_code"].(float64)))
+		}
+	}
+	assert.ElementsMatch(t, []int{200, 200, 410, 410, 410}, codes)
 }
 
 // a webhook service which fakes slow responses

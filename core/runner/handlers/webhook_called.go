@@ -51,6 +51,7 @@ func handleWebhookCalled(ctx context.Context, rt *runtime.Runtime, oa *models.Or
 		event.CreatedOn(),
 	)
 	scene.AttachPreCommitHook(hooks.InsertHTTPLogs, httpLog)
+	scene.AttachPostCommitHook(hooks.QueueWebhookLogs, models.NewWebhookLog(oa.Org(), flow.UUID(), event))
 
 	rt.Stats.RecordWebhookCall(time.Duration(event.ElapsedMS) * time.Millisecond)
 
