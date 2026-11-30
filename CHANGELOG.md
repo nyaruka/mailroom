@@ -1,3 +1,7 @@
+## v26.3.166 (2026-11-30)
+ * Use deleted_on to tell whether a workspace is active
+ * Record a relayer sync even when its request context has been canceled
+
 ## v26.3.165 (2026-11-26)
  * Return query errors from contact search for non-integer ids and unknown sorts
  * Update test database dump
