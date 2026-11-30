@@ -50,6 +50,23 @@ func TestLoadCampaigns(t *testing.T) {
 	event2 = oa.CampaignPointByID(testdb.RemindersPoint2.ID)
 	assert.Equal(t, testdb.GoodbyeTemplate.ID, event2.TemplateID)
 	assert.Equal(t, []string{"@contact.name", "foo"}, event2.TemplateVariables)
+
+	// events relative to a deleted field aren't loaded
+	rt.DB.MustExec(`UPDATE contacts_contactfield SET deleted_on = NOW() WHERE id = $1`, testdb.JoinedField.ID)
+
+	oa, err = models.GetOrgAssetsWithRefresh(ctx, rt, 1, models.RefreshCampaigns)
+	require.NoError(t, err)
+
+	assert.Nil(t, oa.CampaignPointByID(testdb.RemindersPoint1.ID))
+	assert.Len(t, oa.CampaignByGroupID(testdb.DoctorsGroup.ID), 1)
+
+	// and deleted campaigns aren't loaded at all
+	rt.DB.MustExec(`UPDATE campaigns_campaign SET deleted_on = NOW() WHERE id = $1`, testdb.RemindersCampaign.ID)
+
+	oa, err = models.GetOrgAssetsWithRefresh(ctx, rt, 1, models.RefreshCampaigns)
+	require.NoError(t, err)
+
+	assert.Len(t, oa.CampaignByGroupID(testdb.DoctorsGroup.ID), 0)
 }
 
 func TestScheduleForTime(t *testing.T) {
