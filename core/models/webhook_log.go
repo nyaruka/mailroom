@@ -68,17 +68,21 @@ func (l *WebhookLog) MarshalDynamo() (*dynamo.Item, error) {
 	}
 
 	ttl := l.CreatedOn.Add(webhookLogDynamoTTL)
+	call := l.HttpLogs[0]
 
+	// everything a list of logs shows is kept uncompressed, so listing doesn't need to decompress each log
 	return &dynamo.Item{
 		Key:   l.DynamoKey(),
 		OrgID: int(l.orgID),
 		TTL:   &ttl,
 		Data: map[string]any{
-			"type":       l.Type,
-			"flow_uuid":  l.flowUUID,
-			"elapsed_ms": int(l.Elapsed / time.Millisecond),
-			"created_on": l.CreatedOn,
-			"is_error":   l.IsError(),
+			"type":        l.Type,
+			"flow_uuid":   l.flowUUID,
+			"url":         call.URL,
+			"status_code": call.StatusCode,
+			"elapsed_ms":  int(l.Elapsed / time.Millisecond),
+			"created_on":  l.CreatedOn,
+			"is_error":    l.IsError(),
 		},
 		DataGZ: dataGZ,
 	}, nil

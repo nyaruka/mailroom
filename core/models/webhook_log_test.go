@@ -1,6 +1,7 @@
 package models_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -51,9 +52,9 @@ func TestWebhookLog(t *testing.T) {
 	log1 := models.NewWebhookLog(oa.Org(), testdb.Favorites.UUID, evt1)
 	log2 := models.NewWebhookLog(oa.Org(), testdb.Favorites.UUID, evt2)
 
-	assert.Equal(t, "org#bf0514a5-9407-44c9-b0f9-3f36f9c18414#whk#1", log1.DynamoKey().PK)
+	assert.Equal(t, fmt.Sprintf("org#%s#whk#1", testdb.Org1.UUID), log1.DynamoKey().PK)
 	assert.Equal(t, "log#01969b47-47eb-76f8-b3a5-b9dac4767741", log1.DynamoKey().SK)
-	assert.Equal(t, "org#bf0514a5-9407-44c9-b0f9-3f36f9c18414#whk#a", log2.DynamoKey().PK)
+	assert.Equal(t, fmt.Sprintf("org#%s#whk#a", testdb.Org1.UUID), log2.DynamoKey().PK)
 	assert.False(t, log1.IsError())
 	assert.True(t, log2.IsError())
 
@@ -69,11 +70,13 @@ func TestWebhookLog(t *testing.T) {
 		assert.Equal(t, int(testdb.Org1.ID), item.OrgID)
 		assert.Equal(t, time.Date(2025, 5, 4, 12, 31, 0, 0, time.UTC).Add(time.Hour*24*7), item.TTL.UTC())
 		assert.Equal(t, map[string]any{
-			"type":       "webhook_called",
-			"flow_uuid":  string(testdb.Favorites.UUID),
-			"elapsed_ms": float64(5000),
-			"created_on": "2025-05-04T12:31:00Z",
-			"is_error":   true,
+			"type":        "webhook_called",
+			"flow_uuid":   string(testdb.Favorites.UUID),
+			"url":         "http://example.com/down",
+			"status_code": float64(0),
+			"elapsed_ms":  float64(5000),
+			"created_on":  "2025-05-04T12:31:00Z",
+			"is_error":    true,
 		}, item.Data)
 
 		data, err := item.GetData()
