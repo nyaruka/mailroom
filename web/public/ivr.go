@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -253,12 +254,26 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 	}
 
 	action := router.CallbackAction(r)
+
+	// a call that we already have isn't a new one, whatever its callback says
+	if action == ivr.ActionIncoming {
+		if externalID, _ := svc.CallIDForRequest(r); externalID != "" {
+			existing, err := models.GetCallByExternalID(ctx, rt.DB, ch.ID(), externalID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, svc.WriteErrorResponse(w, fmt.Errorf("unable to load call for request: %w", err))
+			}
+			if err == nil && (existing.Status() == models.CallStatusWired || existing.Status() == models.CallStatusInProgress) {
+				action = ivr.ActionResume
+			}
+		}
+	}
+
 	switch action {
 	case ivr.ActionIncoming:
 		call, err := handleIncoming(ctx, rt, oa, ch, svc, r, w)
 
 		// a call that didn't start a flow has been told to hang up, and that's the last we need hear of it
-		if call != nil && call.SessionUUID() == "" && call.Status() == models.CallStatusInProgress {
+		if err == nil && call != nil && call.SessionUUID() == "" && call.Status() == models.CallStatusInProgress {
 			if err := call.UpdateStatus(ctx, rt.DB, models.CallStatusCompleted); err != nil {
 				slog.Error("error completing incoming call", "error", err, "call", call.UUID())
 			}
@@ -339,7 +354,12 @@ func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 	if action == ivr.ActionStart || action == ivr.ActionStatus {
 		// a request that doesn't say who was called is one we can't match
 		if urn, err := svc.URNForRequest(r); err == nil {
-			return models.GetActiveOutgoingCallByURN(ctx, rt.DB, ch.ID(), urn)
+			// only a call that hasn't started can be starting, one that has can still be given its status
+			statuses := []models.CallStatus{models.CallStatusWired}
+			if action == ivr.ActionStatus {
+				statuses = append(statuses, models.CallStatusInProgress)
+			}
+			return models.GetOutgoingCallByURN(ctx, rt.DB, ch.ID(), urn, statuses)
 		}
 	}
 
@@ -349,11 +369,14 @@ func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 // loggable returns a copy of the given request that can be logged, as its URL can carry secrets of the channel,
 // which are the values to redact
 func loggable(r *http.Request, redact []string) *http.Request {
-	c := r.Clone(r.Context())
+	c := web.LoggableRequest(r)
 	for _, v := range redact {
-		if v != "" {
-			c.URL.RawQuery = strings.ReplaceAll(c.URL.RawQuery, v, "****")
-			c.RequestURI = strings.ReplaceAll(c.RequestURI, v, "****")
+		// a value can be in the URL as it is or escaped
+		for _, v := range []string{v, url.QueryEscape(v)} {
+			if v != "" {
+				c.URL.RawQuery = strings.ReplaceAll(c.URL.RawQuery, v, "****")
+				c.RequestURI = strings.ReplaceAll(c.RequestURI, v, "****")
+			}
 		}
 	}
 	return c
@@ -388,6 +411,18 @@ func handleCallAction(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAs
 	}
 	if !found {
 		return call, svc.WriteErrorResponse(w, fmt.Errorf("unable to find URN: %s on contact: %d", urn, call.ContactID()))
+	}
+
+	// for a provider that doesn't say reliably which callback is the first for a call, a start for a call that
+	// has been started - which we can only know now that we have the lock - is the next callback for it
+	if _, routed := svc.(ivr.CallbackRouter); routed && action == ivr.ActionStart {
+		call, err = models.GetCallByUUID(ctx, rt.DB, oa.OrgID(), call.UUID())
+		if err != nil {
+			return nil, svc.WriteErrorResponse(w, fmt.Errorf("unable to reload call: %w", err))
+		}
+		if call.SessionUUID() != "" {
+			action = ivr.ActionResume
+		}
 	}
 
 	resumeURL := buildResumeURL(rt.Config, ch, call)

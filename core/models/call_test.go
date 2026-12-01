@@ -64,19 +64,22 @@ func TestCalls(t *testing.T) {
 	assert.Equal(t, "EXT345", call.ExternalID())
 }
 
-func TestGetActiveOutgoingCallByURN(t *testing.T) {
+func TestGetOutgoingCallByURN(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	oa := testdb.Org1.Load(t, rt)
 	ann, _, annURNs := testdb.Ann.Load(t, rt, oa)
 	twilio := oa.ChannelByUUID(testdb.TwilioChannel.UUID)
 
+	wired := []models.CallStatus{models.CallStatusWired}
+	active := []models.CallStatus{models.CallStatusWired, models.CallStatusInProgress}
+
 	// an incoming call from the URN isn't a match
 	callIn := models.NewIncomingCall(testdb.Org1.ID, twilio, ann, annURNs[0].ID, "EXT123")
 	err := models.InsertCalls(ctx, rt.DB, []*models.Call{callIn})
 	assert.NoError(t, err)
 
-	_, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN)
+	_, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// nor is an outgoing call that hasn't been requested yet
@@ -86,33 +89,44 @@ func TestGetActiveOutgoingCallByURN(t *testing.T) {
 	err = models.InsertCalls(ctx, rt.DB, []*models.Call{callOut1, callOut2})
 	assert.NoError(t, err)
 
-	_, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN)
+	_, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// once wired it is, and the newest one wins
 	assert.NoError(t, callOut1.UpdateExternalID(ctx, rt.DB, "EXT234"))
 
-	call, err := models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN)
+	call, err := models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
 	assert.NoError(t, err)
 	assert.Equal(t, callOut1.UUID(), call.UUID())
 
 	assert.NoError(t, callOut2.UpdateExternalID(ctx, rt.DB, "EXT345"))
 
-	call, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN)
+	call, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
 	assert.NoError(t, err)
 	assert.Equal(t, callOut2.UUID(), call.UUID())
 
 	// but only on the same channel and for the same URN
-	_, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.VonageChannel.ID, testdb.Ann.URN)
+	_, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.VonageChannel.ID, testdb.Ann.URN, active)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
-	_, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Bob.URN)
+	_, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Bob.URN, active)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// or with the status asked for
+	assert.NoError(t, callOut2.UpdateStatus(ctx, rt.DB, models.CallStatusInProgress))
+
+	call, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, wired)
+	assert.NoError(t, err)
+	assert.Equal(t, callOut1.UUID(), call.UUID())
+
+	call, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
+	assert.NoError(t, err)
+	assert.Equal(t, callOut2.UUID(), call.UUID())
 
 	// and not once ended
 	assert.NoError(t, callOut2.SetFailed(ctx, rt.DB))
 
-	call, err = models.GetActiveOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN)
+	call, err = models.GetOutgoingCallByURN(ctx, rt.DB, testdb.TwilioChannel.ID, testdb.Ann.URN, active)
 	assert.NoError(t, err)
 	assert.Equal(t, callOut1.UUID(), call.UUID())
 }

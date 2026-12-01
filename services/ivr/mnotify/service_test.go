@@ -166,7 +166,14 @@ func TestService(t *testing.T) {
 	assert.Equal(t, ivr.ActionResume, router.CallbackAction(request("action=playback")))
 	assert.Equal(t, ivr.ActionResume, router.CallbackAction(request("action=record&recordingUrl=http%3A%2F%2Fx.com%2Fa.wav")))
 	assert.Equal(t, ivr.ActionNone, router.CallbackAction(request("action=dial")))
-	assert.Equal(t, ivr.ActionNone, router.CallbackAction(request("SequenceID=123")))
+	assert.Equal(t, ivr.ActionNone, router.CallbackAction(request("IsStarting=1&context=outgoing&action=dial")))
+
+	// what a callback is the end of counts for more than whether it says it's the first
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(request("IsStarting=1&context=outgoing&action=Playback")))
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(request("isStarting=1&context=incoming&Action=get_digits")))
+
+	// and one that doesn't say either is the end of whatever was last asked for
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(request("SequenceID=123")))
 
 	assert.Equal(t, core.CallUUID("0199bad8-f98d-75a3-b641-2718a25ac3f5"), router.CallUUIDForRequest(request("uniqueId=0199bad8-f98d-75a3-b641-2718a25ac3f5")))
 	assert.Equal(t, core.CallUUID(""), router.CallUUIDForRequest(request("SequenceID=123")))
@@ -226,6 +233,23 @@ func TestService(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, ivr.InputResume{Attachment: "audio:https://example.com/recording.wav"}, resume)
 
+	// a recording wins over the key that ended it
+	resume, err = svc.ResumeForRequest(request("action=record&dtmf=%23&recordingUrl=https%3A%2F%2Fexample.com%2Frecording.wav"))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Attachment: "audio:https://example.com/recording.wav"}, resume)
+
+	// no action and nothing from the caller is a timeout
+	resume, err = svc.ResumeForRequest(request("SequenceID=123&isStarting=1"))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{}, resume)
+
+	// a parameter given under two names always takes the same one
+	for range 10 {
+		resume, err = svc.ResumeForRequest(request("dtmf=2&DTMF=1"))
+		assert.NoError(t, err)
+		assert.Equal(t, ivr.InputResume{Input: "1"}, resume)
+	}
+
 	_, err = svc.ResumeForRequest(request("action=dial"))
 	assert.EqualError(t, err, "unable to resume for action: dial")
 
@@ -255,6 +279,23 @@ func TestService(t *testing.T) {
 	body, err = svc.PreprocessResume(ctx, rt, call, request("action=playback"))
 	assert.NoError(t, err)
 	assert.JSONEq(t, `{"actions":{"hangup":{}},"message":"no more actions for call"}`, string(body))
+
+	// a callback that doesn't say what it's the end of gets the next queued action if there is one
+	_, err = vc.Do("RPUSH", key, `{"actions":{"get_digits":{"url":"https://mailroom.io/3.wav"}}}`)
+	require.NoError(t, err)
+
+	body, err = svc.PreprocessResume(ctx, rt, call, request("SequenceID=123&isStarting=1&dtmf=1"))
+	assert.NoError(t, err)
+	assert.Nil(t, body)
+
+	body, err = svc.PreprocessResume(ctx, rt, call, request("SequenceID=123&isStarting=1"))
+	assert.NoError(t, err)
+	assert.JSONEq(t, `{"actions":{"get_digits":{"url":"https://mailroom.io/3.wav"}}}`, string(body))
+
+	// and otherwise is for the flow
+	body, err = svc.PreprocessResume(ctx, rt, call, request("SequenceID=123&isStarting=1"))
+	assert.NoError(t, err)
+	assert.Nil(t, body)
 
 	// responses that don't come from a session all end the call
 	rec := httptest.NewRecorder()

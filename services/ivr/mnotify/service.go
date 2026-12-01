@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -78,12 +80,19 @@ const (
 type params map[string]string
 
 func requestParams(r *http.Request) params {
+	query := r.URL.Query()
+
+	// in order so that which wins of a parameter given under two names is always the same
 	ps := make(params)
-	for name, values := range r.URL.Query() {
-		if len(values) > 0 {
-			ps[strings.ToLower(strings.ReplaceAll(name, "_", ""))] = values[0]
+	for _, name := range slices.Sorted(maps.Keys(query)) {
+		key := strings.ToLower(strings.ReplaceAll(name, "_", ""))
+		if ps[key] == "" {
+			ps[key] = query.Get(name)
 		}
 	}
+
+	// values aren't consistent in their case either
+	ps[paramAction] = strings.ToLower(strings.TrimSpace(ps[paramAction]))
 	return ps
 }
 
@@ -168,10 +177,21 @@ func (s *service) CallbackAction(r *http.Request) string {
 	if q.Get(paramDisposition) != "" || q.Get(paramAction) == actionHangup {
 		return ivr.ActionStatus
 	}
+	// what a callback reports the end of says more than whether it claims to be the first for its call, as that
+	// isn't only set on the first
 	if q.Get(paramDTMF) != "" {
-		// digits are an answer to something we asked for, whatever else the callback says
 		return ivr.ActionResume
 	}
+
+	switch q.Get(paramAction) {
+	case actionPlayback, actionGetDigits, actionBackground, actionRecord:
+		return ivr.ActionResume
+	case "":
+	default:
+		// the end of something we don't ask for isn't something to act on
+		return ivr.ActionNone
+	}
+
 	if isTrue(q.Get(paramIsStarting)) {
 		// the context of a call we started is one we chose, that of any other call is set on the provider side
 		if strings.EqualFold(q.Get(paramContext), contextOutgoing) || s.CallUUIDForRequest(r) != "" {
@@ -180,13 +200,8 @@ func (s *service) CallbackAction(r *http.Request) string {
 		return ivr.ActionIncoming
 	}
 
-	switch q.Get(paramAction) {
-	case actionPlayback, actionGetDigits, actionBackground, actionRecord:
-		return ivr.ActionResume
-	}
-
-	// anything else isn't the end of something we asked for, so isn't something to act on
-	return ivr.ActionNone
+	// anything else is the end of whatever we last asked for
+	return ivr.ActionResume
 }
 
 // CallUUIDForRequest implements ivr.CallbackRouter
@@ -223,22 +238,19 @@ func (s *service) StatusForRequest(r *http.Request) (models.CallStatus, models.C
 func (s *service) ResumeForRequest(r *http.Request) (ivr.Resume, error) {
 	q := requestParams(r)
 
+	// a recording can come with the key that ended it
+	if recordingURL := q.Get(paramRecordingURL); q.Get(paramAction) == actionRecord && recordingURL != "" {
+		return ivr.InputResume{Attachment: utils.Attachment("audio:" + recordingURL)}, nil
+	}
+
 	if q.Get(paramDTMF) != "" {
 		return ivr.InputResume{Input: q.Get(paramDTMF)}, nil
 	}
 
 	switch q.Get(paramAction) {
-	case actionGetDigits, actionBackground:
-		// no digits is a timeout, which is an empty input
+	case actionGetDigits, actionBackground, actionRecord, "":
+		// nothing from the caller is a timeout, which is an empty input
 		return ivr.InputResume{}, nil
-
-	case actionRecord:
-		recordingURL := q.Get(paramRecordingURL)
-		if recordingURL == "" {
-			return ivr.InputResume{}, nil
-		}
-		return ivr.InputResume{Attachment: utils.Attachment("audio:" + recordingURL)}, nil
-
 	default:
 		return nil, fmt.Errorf("unable to resume for action: %s", q.Get(paramAction))
 	}
@@ -250,9 +262,14 @@ func (s *service) CheckStartRequest(r *http.Request) models.CallError {
 }
 
 // PreprocessResume implements ivr.Service. If this callback is the end of a playback, then there are more actions
-// from the last sprint queued and the next one is our response rather than anything from the flow.
+// from the last sprint queued and the next one is our response rather than anything from the flow. A callback that
+// doesn't say what it's the end of is taken to be one too if there are actions queued, as a sprint's last action
+// is never a playback.
 func (s *service) PreprocessResume(ctx context.Context, rt *runtime.Runtime, call *models.Call, r *http.Request) ([]byte, error) {
-	if requestParams(r).Get(paramAction) != actionPlayback {
+	q := requestParams(r)
+	action := q.Get(paramAction)
+
+	if action != actionPlayback && (action != "" || q.Get(paramDTMF) != "") {
 		return nil, nil
 	}
 
@@ -264,6 +281,9 @@ func (s *service) PreprocessResume(ctx context.Context, rt *runtime.Runtime, cal
 	next, err := valkey.Bytes(valkey.DoContext(vc, ctx, "LPOP", queueKey(call.UUID())))
 	if err != nil && err != valkey.ErrNil {
 		return nil, fmt.Errorf("error popping queued action: %w", err)
+	}
+	if len(next) == 0 && action == "" {
+		return nil, nil
 	}
 	if len(next) == 0 {
 		// a sprint always ends in an action that isn't a playback, so this is a queue that has expired

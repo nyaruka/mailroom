@@ -407,6 +407,9 @@ func TestMNotifyIVR(t *testing.T) {
 
 	testsuite.RunWebTests(t, rt, "./testdata/ivr_mnotify_late.json")
 
+	// callbacks as the provider really sends them, where any of them can say it's the first for its call
+	testsuite.RunWebTests(t, rt, "./testdata/ivr_mnotify_repeat.json")
+
 	// check the generated channel logs
 	logs := getCallLogs(t, rt, channel)
 	for _, log := range logs {

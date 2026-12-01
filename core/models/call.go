@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/urns"
@@ -478,7 +479,7 @@ func (i CallID) Value() (driver.Value, error)  { return null.IntValue(i) }
 func (i *CallID) UnmarshalJSON(b []byte) error { return null.UnmarshalInt(b, i) }
 func (i CallID) MarshalJSON() ([]byte, error)  { return null.MarshalInt(i) }
 
-const sqlSelectActiveOutgoingCallByURN = `
+const sqlSelectOutgoingCallByURN = `
 SELECT
     c.id,
     c.uuid,
@@ -501,18 +502,18 @@ SELECT
     c.trigger
            FROM ivr_call c
            JOIN contacts_contacturn u ON u.id = c.contact_urn_id
-          WHERE c.channel_id = $1 AND u.identity = $2 AND c.direction = 'O' AND c.status IN ('W', 'I')
+          WHERE c.channel_id = $1 AND u.identity = $2 AND c.direction = 'O' AND c.status = ANY($3)
        ORDER BY c.id DESC
           LIMIT 1`
 
-// GetActiveOutgoingCallByURN loads the newest outgoing call on a channel to the given URN that is wired or in
-// progress. It's for providers whose callbacks don't always identify the call they're for, and is a guess when
+// GetOutgoingCallByURN loads the newest outgoing call on a channel to the given URN that has one of the given
+// statuses. It's for providers whose callbacks don't always identify the call they're for, and is a guess when
 // there's more than one such call: an older one that the provider never reports on stays wired, and so keeps
 // counting towards the channel's concurrent calls.
-func GetActiveOutgoingCallByURN(ctx context.Context, db DBorTx, channelID ChannelID, urn urns.URN) (*Call, error) {
+func GetOutgoingCallByURN(ctx context.Context, db DBorTx, channelID ChannelID, urn urns.URN, statuses []CallStatus) (*Call, error) {
 	c := &Call{}
-	if err := db.GetContext(ctx, &c.c, sqlSelectActiveOutgoingCallByURN, channelID, string(urn.Identity())); err != nil {
-		return nil, fmt.Errorf("error loading active call to %s: %w", urn.Identity(), err)
+	if err := db.GetContext(ctx, &c.c, sqlSelectOutgoingCallByURN, channelID, string(urn.Identity()), pq.Array(statuses)); err != nil {
+		return nil, fmt.Errorf("error loading call to %s: %w", urn.Identity(), err)
 	}
 	return c, nil
 }
