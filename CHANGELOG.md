@@ -1,3 +1,8 @@
+## v26.3.170 (2026-12-01)
+ * Record sent and delivered reports from Android relayers on a message segment rather than the message
+ * Clear a message's segments when it's resent and don't let reports take messages stored before segments backwards
+ * Update test database dump and stop inserting is_active for knowledge tests
+
 ## v26.3.169 (2026-12-01)
  * Use deleted_on to load knowledge sources, articles and shortcuts
  * Update test database dump and stop inserting is_active for globals, labels, topics, LLMs, fields, campaigns and resthooks
