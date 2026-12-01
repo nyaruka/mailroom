@@ -39,7 +39,7 @@ const sqlSearchKnowledgeChunks = `
          1 - (c.embedding <=> $2::vector) AS score
     FROM knowledge_knowledgechunk c
     JOIN knowledge_knowledgesource k ON k.id = c.source_id
-   WHERE k.org_id = $1 AND k.is_active
+   WHERE k.org_id = $1 AND k.deleted_on IS NULL
      AND (k.status = 'R' OR (k.status IN ('I', 'F') AND k.last_indexed_on IS NOT NULL))
      AND (COALESCE(cardinality($4::uuid[]), 0) = 0 OR k.uuid = ANY($4::uuid[]))
 ORDER BY c.embedding <=> $2::vector

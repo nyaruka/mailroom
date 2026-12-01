@@ -74,7 +74,7 @@ type KnowledgeSource struct {
 const sqlSelectStaleKnowledgeSources = `
 SELECT id, uuid, org_id, name, source_type, config, status, error, last_indexed_on, num_items, num_chunks
   FROM knowledge_knowledgesource k
- WHERE k.is_active AND k.source_type = ANY($1) AND (
+ WHERE k.deleted_on IS NULL AND k.source_type = ANY($1) AND (
          k.status = 'P'
       OR (k.status = 'F' AND k.modified_on < NOW() - INTERVAL '15 minutes')
       OR (k.status = 'I' AND k.modified_on < NOW() - INTERVAL '1 hour')
@@ -109,7 +109,7 @@ func GetStaleKnowledgeSources(ctx context.Context, db *sqlx.DB, types []Knowledg
 const sqlSelectKnowledgeSource = `
 SELECT id, uuid, org_id, name, source_type, config, status, error, last_indexed_on, num_items, num_chunks
   FROM knowledge_knowledgesource
- WHERE org_id = $1 AND uuid = $2 AND is_active`
+ WHERE org_id = $1 AND uuid = $2 AND deleted_on IS NULL`
 
 // GetKnowledgeSource loads a knowledge source by UUID, returning nil if there's no such active source
 func GetKnowledgeSource(ctx context.Context, db *sqlx.DB, orgID OrgID, uuid KnowledgeSourceUUID) (*KnowledgeSource, error) {
@@ -124,10 +124,10 @@ func GetKnowledgeSource(ctx context.Context, db *sqlx.DB, orgID OrgID, uuid Know
 	return k, nil
 }
 
-// is_active is guarded here for the same reason as in SetReady below - a source released since we picked up the
+// deleted_on is guarded here for the same reason as in SetReady below - a source deleted since we picked up the
 // work is on its way out and shouldn't be given a new status
 const sqlSetKnowledgeIndexing = `
-UPDATE knowledge_knowledgesource SET status = 'I', modified_on = NOW() WHERE id = $1 AND is_active`
+UPDATE knowledge_knowledgesource SET status = 'I', modified_on = NOW() WHERE id = $1 AND deleted_on IS NULL`
 
 // SetIndexing records that we've started indexing this source. Mutual exclusion between workers is the caller's
 // lock, not this - the status is what the UI shows and what the retry cron reads.
@@ -143,21 +143,21 @@ func (k *KnowledgeSource) SetIndexing(ctx context.Context, db DBorTx) error {
 // A source Django flagged as pending while we worked stays pending: the change may have committed after we read, and
 // the flag is all that records it for the retry cron. Waiting on the row lock of an uncommitted flag means we see it.
 //
-// The is_active guard closes a race with release: Django can deactivate a source and purge its chunks while the
+// The deleted_on guard closes a race with deletion: Django can delete a source and purge its chunks while the
 // worker that claimed it is still embedding. Without the guard that in-flight run would finalize the row back to 'R'
 // with non-zero counters after the purge had emptied it.
 const sqlSetKnowledgeReady = `
 UPDATE knowledge_knowledgesource
    SET status = CASE WHEN status = 'P' THEN 'P' ELSE 'R' END, error = NULL, last_indexed_on = $2, num_items = $3,
        num_chunks = $4, modified_on = NOW()
- WHERE id = $1 AND is_active
+ WHERE id = $1 AND deleted_on IS NULL
  RETURNING status`
 
-// ErrKnowledgeSourceReleased is returned when finalizing a source that was deactivated while we were indexing it
+// ErrKnowledgeSourceReleased is returned when finalizing a source that was deleted while we were indexing it
 var ErrKnowledgeSourceReleased = errors.New("knowledge source is no longer active")
 
 // SetReady records a successful indexing of this source. Returns ErrKnowledgeSourceReleased if the source was
-// deactivated while we worked, so the caller can abandon the chunks it was about to write rather than repopulating a
+// deleted while we worked, so the caller can abandon the chunks it was about to write rather than repopulating a
 // source Django has already purged.
 func (k *KnowledgeSource) SetReady(ctx context.Context, db DBorTx, indexedOn time.Time, numItems, numChunks int) error {
 	var status KnowledgeSourceStatus
@@ -264,8 +264,9 @@ func (i ShortcutID) Value() (driver.Value, error)  { return null.IntValue(i) }
 func (i *ShortcutID) UnmarshalJSON(b []byte) error { return null.UnmarshalInt(b, i) }
 func (i ShortcutID) MarshalJSON() ([]byte, error)  { return null.MarshalInt(i) }
 
-// Shortcut is a canned ticket response, owned entirely by Django - mailroom only reads them to index them. A released
-// shortcut is a visible tombstone: it stays in the table with is_active = FALSE and a bumped modified_on.
+// Shortcut is a canned ticket response, owned entirely by Django - mailroom only reads them to index them. A deleted
+// shortcut is a visible tombstone: it stays in the table with deleted_on set and a bumped modified_on, which is
+// what IsActive reflects.
 type Shortcut struct {
 	ID         ShortcutID `db:"id"`
 	UUID       uuids.UUID `db:"uuid"`
@@ -277,7 +278,7 @@ type Shortcut struct {
 }
 
 const sqlSelectChangedShortcuts = `
-SELECT id, uuid, org_id, name, text, is_active, modified_on
+SELECT id, uuid, org_id, name, text, deleted_on IS NULL AS is_active, modified_on
   FROM tickets_shortcut
  WHERE org_id = $1 AND modified_on > $2
  ORDER BY modified_on`
@@ -311,7 +312,7 @@ func LoadChangedShortcuts(ctx context.Context, db *sqlx.DB, orgID OrgID, since t
 // CountActiveShortcuts returns the number of active shortcuts in the given org
 func CountActiveShortcuts(ctx context.Context, db DBorTx, orgID OrgID) (int, error) {
 	var count int
-	if err := db.GetContext(ctx, &count, `SELECT count(*) FROM tickets_shortcut WHERE org_id = $1 AND is_active`, orgID); err != nil {
+	if err := db.GetContext(ctx, &count, `SELECT count(*) FROM tickets_shortcut WHERE org_id = $1 AND deleted_on IS NULL`, orgID); err != nil {
 		return 0, fmt.Errorf("error counting active shortcuts for org: %d: %w", orgID, err)
 	}
 	return count, nil
@@ -335,8 +336,8 @@ const (
 )
 
 // Article is an article in an org's helpdesk, owned entirely by Django - mailroom only reads them to index them. Like
-// shortcuts they're soft-deleted, so a released article is a visible tombstone: it stays in the table with
-// is_active = FALSE and a bumped modified_on. Unpublishing leaves the same kind of tombstone, just with a status of
+// shortcuts they're soft-deleted, so a deleted article is a visible tombstone: it stays in the table with
+// deleted_on set and a bumped modified_on. Unpublishing leaves the same kind of tombstone, just with a status of
 // draft, which is why Indexable and not IsActive is what decides whether an article has content for us.
 //
 // A root of the tree - one with no parent - is a section: a heading over the articles filed under it, described in
@@ -361,7 +362,7 @@ func (a *Article) IsSection() bool {
 // Indexable is the single definition of which articles have content we're allowed to embed - and thus the only thing
 // callers should ever branch on, and the same definition CountPublishedArticles counts by. Everything else is a
 // tombstone which can only cause a chunk deletion: a draft has either never been published or has been pulled back,
-// and in both cases its text must not be searchable, so a caller checking is_active alone would silently publish
+// and in both cases its text must not be searchable, so a caller checking IsActive alone would silently publish
 // unreviewed writing into an org's knowledge; and a section is described rather than written, so whatever its body
 // holds isn't content either.
 func (a *Article) Indexable() bool {
@@ -369,7 +370,7 @@ func (a *Article) Indexable() bool {
 }
 
 const sqlSelectChangedArticles = `
-SELECT id, uuid, source_id, parent_id, title, body, status, is_active, modified_on
+SELECT id, uuid, source_id, parent_id, title, body, status, deleted_on IS NULL AS is_active, modified_on
   FROM knowledge_article
  WHERE source_id = $1 AND modified_on > $2
  ORDER BY modified_on`
@@ -406,7 +407,7 @@ func LoadChangedArticles(ctx context.Context, db *sqlx.DB, sourceID KnowledgeSou
 // indexed content.
 func CountPublishedArticles(ctx context.Context, db DBorTx, sourceID KnowledgeSourceID) (int, error) {
 	var count int
-	sql := `SELECT count(*) FROM knowledge_article WHERE source_id = $1 AND parent_id IS NOT NULL AND is_active AND status = 'P'`
+	sql := `SELECT count(*) FROM knowledge_article WHERE source_id = $1 AND parent_id IS NOT NULL AND deleted_on IS NULL AND status = 'P'`
 	if err := db.GetContext(ctx, &count, sql, sourceID); err != nil {
 		return 0, fmt.Errorf("error counting published articles for knowledge source: %d: %w", sourceID, err)
 	}

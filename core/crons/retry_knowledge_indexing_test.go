@@ -15,7 +15,7 @@ func TestRetryKnowledgeIndexing(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// deactivate the system sources baked into the test database so only our test sources are swept
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	cron := &crons.RetryKnowledgeIndexingCron{BatchSize: 25}
 

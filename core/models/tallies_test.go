@@ -327,7 +327,7 @@ func TestTallyStore(t *testing.T) {
 	assertArticleTallies := func(expected map[string]any) {
 		assertdb.Query(t, rt.DB, `SELECT article_id || '|' || scope || '|' || coalesce(expires_on::text, ''), count FROM knowledge_articletally`).Map(expected)
 	}
-	rt.DB.MustExec(`UPDATE knowledge_article SET is_active = FALSE WHERE id = $1`, art2)
+	rt.DB.MustExec(`UPDATE knowledge_article SET deleted_on = NOW() WHERE id = $1`, art2)
 
 	write(17, map[string]int64{
 		artField(art1, "views@2025-05-04"):   3,
