@@ -108,7 +108,7 @@ SELECT ROW_TO_JSON(r) FROM (
                  CASE WHEN l.roles ~ 'C' THEN 'classify' END
              ], NULL) AS roles
         FROM ai_llm l
-       WHERE l.org_id = $1 AND l.is_active
+       WHERE l.org_id = $1 AND l.deleted_on IS NULL
     ORDER BY l.created_on ASC
 ) r;`
 

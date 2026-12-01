@@ -44,7 +44,7 @@ SELECT ROW_TO_JSON(r) FROM (
           SELECT ARRAY_AGG(u.target_url) FROM (SELECT rs.target_url FROM api_resthooksubscriber rs WHERE r.id = rs.resthook_id AND rs.is_active = TRUE ORDER BY rs.target_url ASC) u
         ) subscribers
         FROM api_resthook r
-       WHERE r.org_id = $1 AND r.is_active = TRUE
+       WHERE r.org_id = $1 AND r.deleted_on IS NULL
     ORDER BY r.slug ASC
 ) r;`
 

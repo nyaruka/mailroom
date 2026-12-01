@@ -43,7 +43,7 @@ const sqlSelectLabelsByOrg = `
 SELECT ROW_TO_JSON(r) FROM (
       SELECT id, uuid, name
         FROM msgs_label
-       WHERE org_id = $1 AND is_active = TRUE
+       WHERE org_id = $1 AND deleted_on IS NULL
     ORDER BY name ASC
 ) r;`
 

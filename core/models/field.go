@@ -53,6 +53,6 @@ const sqlSelectFieldsByOrg = `
 SELECT ROW_TO_JSON(f) FROM (
       SELECT id, uuid, key, name, (CASE value_type WHEN 'T' THEN 'text' WHEN 'N' THEN 'number' WHEN 'D' THEN 'datetime' WHEN 'S' THEN 'state' WHEN 'I' THEN 'district' WHEN 'W' THEN 'ward' END) AS field_type, is_proxy
         FROM contacts_contactfield 
-       WHERE org_id = $1 AND is_active = TRUE
+       WHERE org_id = $1 AND deleted_on IS NULL
     ORDER BY key ASC
 ) f;`
