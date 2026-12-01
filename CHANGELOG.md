@@ -1,3 +1,7 @@
+## v26.3.169 (2026-12-01)
+ * Use deleted_on to load knowledge sources, articles and shortcuts
+ * Update test database dump and stop inserting is_active for globals, labels, topics, LLMs, fields, campaigns and resthooks
+
 ## v26.3.168 (2026-12-01)
  * Use deleted_on to load globals, labels, topics, LLMs, fields, campaigns and resthooks
  * Test that deleted campaigns and fields aren't loaded with campaigns
