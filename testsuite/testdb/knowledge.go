@@ -63,7 +63,7 @@ func InsertSection(t *testing.T, rt *runtime.Runtime, source *KnowledgeSource, u
 	return insertArticle(t, rt, source, models.NilArticleID, uuid, title, "", models.ArticleStatusPublished)
 }
 
-// InsertArticle inserts a helpdesk article under the given section. Insert it as a draft or update its is_active to
+// InsertArticle inserts a helpdesk article under the given section. Insert it as a draft or set its deleted_on to
 // get the tombstones that indexing has to notice.
 func InsertArticle(t *testing.T, rt *runtime.Runtime, source *KnowledgeSource, section *Article, uuid uuids.UUID, title, body string, status models.ArticleStatus) *Article {
 	return insertArticle(t, rt, source, section.ID, uuid, title, body, status)

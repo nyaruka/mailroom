@@ -20,7 +20,7 @@ func TestIndexKnowledge(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// deactivate the system sources baked into the test database so only our test sources are indexable
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	oa := testdb.Org1.Load(t, rt)
 
@@ -29,7 +29,7 @@ func TestIndexKnowledge(t *testing.T) {
 	s1 := testdb.InsertShortcut(t, rt, testdb.Org1, "8d40e9ab-c5f1-4b24-b60f-bc42cf65a9f5", "Refunds", "We offer full refunds within 30 days.")
 	s2 := testdb.InsertShortcut(t, rt, testdb.Org1, "0e2e1c66-c221-4726-a08a-1a4bbabf05be", "Greeting", "Hello! How can we help?")
 	s3 := testdb.InsertShortcut(t, rt, testdb.Org1, "b26e0a76-9d88-42d1-9bc9-5cf25e2ba18f", "Old", "This shortcut is gone.")
-	rt.DB.MustExec(`UPDATE tickets_shortcut SET is_active = FALSE, name = 'deleted-b26e0a76' WHERE id = $1`, s3.ID)
+	rt.DB.MustExec(`UPDATE tickets_shortcut SET deleted_on = NOW(), name = 'deleted-b26e0a76' WHERE id = $1`, s3.ID)
 
 	task := &tasks.IndexKnowledge{SourceUUID: k1.UUID}
 
@@ -83,7 +83,7 @@ func TestIndexKnowledge(t *testing.T) {
 
 	// now edit one shortcut and release another..
 	rt.DB.MustExec(`UPDATE tickets_shortcut SET text = 'We no longer offer refunds.', modified_on = NOW() WHERE id = $1`, s1.ID)
-	rt.DB.MustExec(`UPDATE tickets_shortcut SET is_active = FALSE, name = 'deleted-0e2e1c66', modified_on = NOW() WHERE id = $1`, s2.ID)
+	rt.DB.MustExec(`UPDATE tickets_shortcut SET deleted_on = NOW(), name = 'deleted-0e2e1c66', modified_on = NOW() WHERE id = $1`, s2.ID)
 
 	// ..and the next run re-indexes just the changed items
 	err = task.Perform(ctx, rt, oa, testTaskID)
@@ -115,7 +115,7 @@ func TestIndexKnowledge(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM knowledge_knowledgesource WHERE id = $1`, k2.ID).Returns("P")
 
 	// as is one that's been released
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE WHERE id = $1`, k1.ID)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW() WHERE id = $1`, k1.ID)
 
 	err = task.Perform(ctx, rt, oa, testTaskID)
 	assert.NoError(t, err)
@@ -125,7 +125,7 @@ func TestIndexKnowledgeHelpdesk(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// deactivate the system sources baked into the test database so only our test sources are indexable
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	oa := testdb.Org1.Load(t, rt)
 
@@ -188,7 +188,7 @@ func TestIndexKnowledgeHelpdesk(t *testing.T) {
 
 	// as does soft-deleting one
 	age()
-	rt.DB.MustExec(`UPDATE knowledge_article SET is_active = FALSE, modified_on = NOW() WHERE id = $1`, a2.ID)
+	rt.DB.MustExec(`UPDATE knowledge_article SET deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, a2.ID)
 
 	err = task.Perform(ctx, rt, oa, testTaskID)
 	assert.NoError(t, err)

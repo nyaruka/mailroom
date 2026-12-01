@@ -26,14 +26,14 @@ func TestGetStaleKnowledgeSources(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// deactivate the system sources baked into the test database so only our test sources are seen
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	// pending source.. stale
 	k1 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "5384b1c6-1099-4a5f-a005-9d3a4092c5c1", models.KnowledgeSourceTypeShortcuts, "Pending", models.KnowledgeSourceStatusPending)
 
 	// pending but released source.. not stale
 	k2 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "78bee0eb-a3d1-4e2b-b91b-6ee1c2f1ab19", models.KnowledgeSourceTypeShortcuts, "Released", models.KnowledgeSourceStatusPending)
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE WHERE id = $1`, k2.ID)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW() WHERE id = $1`, k2.ID)
 
 	// ready source whose org has a shortcut modified since it was indexed.. not stale, Django flags a source pending
 	// with any change to its items, so the sweep never has to look for them
@@ -105,7 +105,7 @@ func TestGetStaleKnowledgeSources(t *testing.T) {
 func TestGetKnowledgeSource(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	k1 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "5384b1c6-1099-4a5f-a005-9d3a4092c5c1", models.KnowledgeSourceTypeShortcuts, "Test Shortcuts", models.KnowledgeSourceStatusPending)
 
@@ -121,7 +121,7 @@ func TestGetKnowledgeSource(t *testing.T) {
 
 	// a released source is as good as gone
 	k2 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "78bee0eb-a3d1-4e2b-b91b-6ee1c2f1ab19", models.KnowledgeSourceTypeShortcuts, "Released", models.KnowledgeSourceStatusPending)
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE WHERE id = $1`, k2.ID)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW() WHERE id = $1`, k2.ID)
 
 	k, err = models.GetKnowledgeSource(ctx, rt.DB, testdb.Org1.ID, k2.UUID)
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestGetKnowledgeSource(t *testing.T) {
 func TestSetIndexing(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	k1 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "5384b1c6-1099-4a5f-a005-9d3a4092c5c1", models.KnowledgeSourceTypeShortcuts, "Test Shortcuts", models.KnowledgeSourceStatusPending)
 
@@ -159,7 +159,7 @@ func TestSetIndexing(t *testing.T) {
 	// a source released since we picked up the work isn't given a new status
 	k2 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "78bee0eb-a3d1-4e2b-b91b-6ee1c2f1ab19", models.KnowledgeSourceTypeShortcuts, "Released", models.KnowledgeSourceStatusPending)
 	released := &models.KnowledgeSource{ID: k2.ID}
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE WHERE id = $1`, k2.ID)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW() WHERE id = $1`, k2.ID)
 
 	err = released.SetIndexing(ctx, rt.DB)
 	assert.NoError(t, err)
@@ -170,7 +170,7 @@ func TestSetIndexing(t *testing.T) {
 func TestSetReadyAndSetFailed(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE`)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW()`)
 
 	k1 := testdb.InsertKnowledgeSource(t, rt, testdb.Org1, "5384b1c6-1099-4a5f-a005-9d3a4092c5c1", models.KnowledgeSourceTypeShortcuts, "Test", models.KnowledgeSourceStatusPending)
 
@@ -217,7 +217,7 @@ func TestSetReadyAndSetFailed(t *testing.T) {
 	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET status = 'F' WHERE id = $1`, k1.ID)
 
 	// a source released while we were indexing it can't be finalized back to ready
-	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET is_active = FALSE WHERE id = $1`, k1.ID)
+	rt.DB.MustExec(`UPDATE knowledge_knowledgesource SET deleted_on = NOW() WHERE id = $1`, k1.ID)
 
 	err = k.SetReady(ctx, rt.DB, dates.Now(), 3, 7)
 	assert.ErrorIs(t, err, models.ErrKnowledgeSourceReleased)
@@ -270,7 +270,7 @@ func TestLoadChangedShortcuts(t *testing.T) {
 	rt.DB.MustExec(`UPDATE tickets_shortcut SET modified_on = NOW() - INTERVAL '2 hours' WHERE id = $1`, s1.ID)
 
 	s2 := testdb.InsertShortcut(t, rt, testdb.Org1, "0e2e1c66-c221-4726-a08a-1a4bbabf05be", "Greeting", "Hello! How can we help?")
-	rt.DB.MustExec(`UPDATE tickets_shortcut SET is_active = FALSE, modified_on = NOW() WHERE id = $1`, s2.ID) // released
+	rt.DB.MustExec(`UPDATE tickets_shortcut SET deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, s2.ID) // released
 
 	testdb.InsertShortcut(t, rt, testdb.Org2, "b26e0a76-9d88-42d1-9bc9-5cf25e2ba18f", "Other", "Other org shortcut.")
 
@@ -310,7 +310,7 @@ func TestLoadChangedArticles(t *testing.T) {
 
 	a2 := testdb.InsertArticle(t, rt, k1, k1s, "0e2e1c66-c221-4726-a08a-1a4bbabf05be", "Shipping", "Ships in 2 days.", models.ArticleStatusDraft)
 	a3 := testdb.InsertArticle(t, rt, k1, k1s, "b26e0a76-9d88-42d1-9bc9-5cf25e2ba18f", "Hours", "We're open 9 to 5.", models.ArticleStatusPublished)
-	rt.DB.MustExec(`UPDATE knowledge_article SET is_active = FALSE, modified_on = NOW() WHERE id = $1`, a3.ID) // released
+	rt.DB.MustExec(`UPDATE knowledge_article SET deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, a3.ID) // released
 
 	testdb.InsertArticle(t, rt, k2, k2s, "df22cbcb-e0e1-4e78-be9f-2e4fbea1b2c3", "Other", "Another helpdesk's article.", models.ArticleStatusPublished)
 

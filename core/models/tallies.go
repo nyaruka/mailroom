@@ -241,7 +241,7 @@ var tallyTables = []struct {
 	{tallyOwnerOrg, newTallyTable("orgs_orgtally", "org_id", "orgs_org", "o.deleted_on IS NULL")},
 	{tallyOwnerFlow, newTallyTable("flows_flowtally", "flow_id", "flows_flow", "o.is_active")},
 	{tallyOwnerChannel, newTallyTable("channels_channeltally", "channel_id", "channels_channel", "o.is_active")},
-	{tallyOwnerArticle, newTallyTable("knowledge_articletally", "article_id", "knowledge_article", "o.is_active")},
+	{tallyOwnerArticle, newTallyTable("knowledge_articletally", "article_id", "knowledge_article", "o.deleted_on IS NULL")},
 }
 
 // tallyRows are the amounts to write to a tally table
