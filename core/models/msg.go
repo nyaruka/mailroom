@@ -863,7 +863,7 @@ RETURNING uuid`
 // message keeps its original msg_created event, and readers reduce its status items to the latest state with
 // failed ranking above everything (since nothing but a resend can follow it), so the failed and errored items from
 // the previous attempt have to go for the new attempt's statuses to show. Nothing else can be there because only
-// failed messages can be resent.
+// failed messages can be resent. Their segments go too, so that the new attempt's status isn't derived from them.
 func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, msgs []*Msg) ([]*MsgOut, []*EventTag, []dynamo.Key, error) {
 	channels := oa.SessionAssets().Channels()
 
@@ -879,6 +879,7 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 
 	// for the bulk db updates
 	resends := make([]any, 0, len(msgs))
+	resendIDs := make([]MsgID, 0, len(msgs))
 	refails := make([]MsgID, 0, len(msgs))
 	refailContacts := make(map[events.EventUUID]core.ContactUUID, len(msgs))
 
@@ -926,6 +927,7 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 			contact := contactsByID[msg.m.ContactID]
 
 			resends = append(resends, msg.m)
+			resendIDs = append(resendIDs, MsgID(msg.m.ID))
 			resent = append(resent, &MsgOut{
 				Msg:      msg,
 				URN:      cu,
@@ -948,6 +950,11 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 			refails = append(refails, MsgID(msg.m.ID))
 			refailContacts[msg.UUID()] = contactsByID[msg.m.ContactID].UUID()
 		}
+	}
+
+	// clear out the segments of the messages that can be resent before they're queued again
+	if _, err := rt.DB.ExecContext(ctx, `DELETE FROM msgs_msgsegment WHERE msg_id = ANY($1)`, pq.Array(resendIDs)); err != nil {
+		return nil, nil, nil, fmt.Errorf("error deleting segments of messages for resending: %w", err)
 	}
 
 	// update the messages that can be resent
@@ -1081,7 +1088,10 @@ type AndroidStatusUpdate struct {
 const sqlUpdateAndroidMsgStatuses = `
 WITH m AS (
     SELECT msgs_msg.id, msgs_msg.uuid, msgs_msg.channel_id, c.uuid AS contact_uuid, u.status AS reported, u.folder,
-           CASE WHEN u.status IN ('S', 'D') AND msgs_msg.status NOT IN ('S', 'D', 'R') THEN 'W' ELSE u.status END AS status,
+           CASE WHEN u.status NOT IN ('S', 'D') THEN u.status
+                WHEN msgs_msg.status NOT IN ('S', 'D', 'R') THEN 'W'
+                WHEN msgs_msg.status = 'S' THEN u.status
+                ELSE msgs_msg.status END AS status,
            CASE WHEN u.overwrite_sent_on THEN u.sent_on ELSE COALESCE(msgs_msg.sent_on, u.sent_on) END AS sent_on
       FROM msgs_msg
       JOIN UNNEST($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::bool[]) AS u(uuid, status, folder, sent_on, overwrite_sent_on) ON u.uuid = msgs_msg.uuid
