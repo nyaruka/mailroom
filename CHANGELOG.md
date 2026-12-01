@@ -1,3 +1,7 @@
+## v26.3.168 (2026-12-01)
+ * Use deleted_on to load globals, labels, topics, LLMs, fields, campaigns and resthooks
+ * Test that deleted campaigns and fields aren't loaded with campaigns
+
 ## v26.3.167 (2026-11-30)
  * Also write webhook call logs to DynamoDB
  * Update test database dump
