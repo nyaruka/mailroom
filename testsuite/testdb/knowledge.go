@@ -29,8 +29,8 @@ type Article struct {
 func InsertKnowledgeSource(t *testing.T, rt *runtime.Runtime, org *Org, uuid models.KnowledgeSourceUUID, typ models.KnowledgeSourceType, name string, status models.KnowledgeSourceStatus) *KnowledgeSource {
 	var id models.KnowledgeSourceID
 	err := rt.DB.Get(&id,
-		`INSERT INTO knowledge_knowledgesource(org_id, uuid, name, source_type, config, status, num_items, num_chunks, is_system, is_active, created_on, modified_on, created_by_id, modified_by_id)
-		VALUES($1, $2, $3, $4, '{}', $5, 0, 0, FALSE, TRUE, NOW(), NOW(), 1, 1) RETURNING id`, org.ID, uuid, name, typ, status,
+		`INSERT INTO knowledge_knowledgesource(org_id, uuid, name, source_type, config, status, num_items, num_chunks, is_system, created_on, modified_on, created_by_id, modified_by_id)
+		VALUES($1, $2, $3, $4, '{}', $5, 0, 0, FALSE, NOW(), NOW(), 1, 1) RETURNING id`, org.ID, uuid, name, typ, status,
 	)
 	require.NoError(t, err)
 	return &KnowledgeSource{ID: id, UUID: uuid}
@@ -51,8 +51,8 @@ func InsertKnowledgeChunk(t *testing.T, rt *runtime.Runtime, source *KnowledgeSo
 func InsertShortcut(t *testing.T, rt *runtime.Runtime, org *Org, uuid uuids.UUID, name, text string) *Shortcut {
 	var id models.ShortcutID
 	err := rt.DB.Get(&id,
-		`INSERT INTO tickets_shortcut(org_id, uuid, name, text, is_system, is_active, created_on, modified_on, created_by_id, modified_by_id)
-		VALUES($1, $2, $3, $4, FALSE, TRUE, NOW(), NOW(), 1, 1) RETURNING id`, org.ID, uuid, name, text,
+		`INSERT INTO tickets_shortcut(org_id, uuid, name, text, is_system, created_on, modified_on, created_by_id, modified_by_id)
+		VALUES($1, $2, $3, $4, FALSE, NOW(), NOW(), 1, 1) RETURNING id`, org.ID, uuid, name, text,
 	)
 	require.NoError(t, err)
 	return &Shortcut{ID: id, UUID: uuid}
@@ -74,8 +74,8 @@ func insertArticle(t *testing.T, rt *runtime.Runtime, source *KnowledgeSource, p
 
 	var id models.ArticleID
 	err := rt.DB.Get(&id,
-		`INSERT INTO knowledge_article(source_id, uuid, parent_id, sort_order, title, slug, body, body_html, headings, info, description, language, status, published_on, is_active, created_on, modified_on, created_by_id, modified_by_id)
-		VALUES($1, $2, $3, 0, $4, $5, $6, '', '[]', '{}', '', 'eng', $7::varchar, CASE WHEN $7::varchar = 'P' THEN NOW() END, TRUE, NOW(), NOW(), 1, 1) RETURNING id`,
+		`INSERT INTO knowledge_article(source_id, uuid, parent_id, sort_order, title, slug, body, body_html, headings, info, description, language, status, published_on, created_on, modified_on, created_by_id, modified_by_id)
+		VALUES($1, $2, $3, 0, $4, $5, $6, '', '[]', '{}', '', 'eng', $7::varchar, CASE WHEN $7::varchar = 'P' THEN NOW() END, NOW(), NOW(), 1, 1) RETURNING id`,
 		source.ID, uuid, parentID, title, slug, body, status,
 	)
 	require.NoError(t, err)
