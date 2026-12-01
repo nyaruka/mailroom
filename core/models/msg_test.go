@@ -595,12 +595,19 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 		Columns(map[string]any{"status": "E", "folder": "O", "sent_on": nil})
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on, next_attempt FROM msgs_msg WHERE id = $1`, out2.ID).
 		Columns(map[string]any{"status": "F", "folder": "X", "sent_on": nil, "next_attempt": nil})
-	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out3.ID).
-		Columns(map[string]any{"status": "S", "folder": "S", "sent_on": sentOn})
 
-	// delivery fills in sent_on when there isn't one, but never replaces one
+	// sending makes a message wired, with the reported status on a segment keyed by its UUID, and delivery fills in
+	// sent_on when there isn't one
+	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out3.ID).
+		Columns(map[string]any{"status": "W", "folder": "S", "sent_on": sentOn})
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out4.ID).
-		Columns(map[string]any{"status": "D", "folder": "S", "sent_on": dlvdOn})
+		Columns(map[string]any{"status": "W", "folder": "S", "sent_on": dlvdOn})
+	assertdb.Query(t, rt.DB, `SELECT external_identifier, status FROM msgs_msgsegment`).
+		Map(map[string]any{string(out3.UUID): "S", string(out4.UUID): "D"})
+	assertdb.Query(t, rt.DB, `SELECT msg_id FROM msgs_msgsegment WHERE external_identifier = $1`, string(out3.UUID)).
+		Returns(int64(out3.ID))
+
+	// a message already stored as sent predates segments so is still updated itself, but its sent_on isn't replaced
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out5.ID).
 		Columns(map[string]any{"status": "D", "folder": "S", "sent_on": sentOn})
 
@@ -637,6 +644,24 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 			assert.Equal(t, tag.Data["created_on"].(time.Time).Add(90*24*time.Hour), *tag.TTL)
 		}
 	}
+
+	// later reports on wired messages only change their segments, which never go backwards, except that a sent report
+	// still replaces a sent_on filled in by delivery
+	rt.DB.MustExec(`UPDATE msgs_msg SET modified_on = '2025-01-01T00:00:00Z' WHERE id IN ($1, $2)`, out3.ID, out4.ID)
+
+	tags, err = models.UpdateAndroidMessageStatuses(ctx, rt.DB, testdb.Org1.ID, []*models.AndroidStatusUpdate{
+		{MsgUUID: out3.UUID, Status: models.MsgStatusDelivered, SentOn: &dlvdOn},
+		{MsgUUID: out4.UUID, Status: models.MsgStatusSent, SentOn: &sentOn, OverwriteSentOn: true},
+	})
+	assert.NoError(t, err)
+	assert.Len(t, tags, 2)
+
+	assertdb.Query(t, rt.DB, `SELECT status, sent_on, modified_on FROM msgs_msg WHERE id = $1`, out3.ID).
+		Columns(map[string]any{"status": "W", "sent_on": sentOn, "modified_on": time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)})
+	assertdb.Query(t, rt.DB, `SELECT status, sent_on FROM msgs_msg WHERE id = $1`, out4.ID).
+		Columns(map[string]any{"status": "W", "sent_on": sentOn})
+	assertdb.Query(t, rt.DB, `SELECT external_identifier, status FROM msgs_msgsegment`).
+		Map(map[string]any{string(out3.UUID): "D", string(out4.UUID): "D"})
 
 	// nothing to do is not an error
 	tags, err = models.UpdateAndroidMessageStatuses(ctx, rt.DB, testdb.Org1.ID, nil)
