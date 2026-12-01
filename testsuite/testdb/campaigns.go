@@ -24,8 +24,8 @@ func InsertCampaign(t *testing.T, rt *runtime.Runtime, org *Org, name string, gr
 	uuid := assets.CampaignUUID(uuids.NewV4())
 	var id models.CampaignID
 	err := rt.DB.Get(&id,
-		`INSERT INTO campaigns_campaign(uuid, org_id, name, group_id, is_archived, is_system, is_active, created_on, modified_on, created_by_id, modified_by_id) 
-		VALUES($1, $2, $3, $4, FALSE, FALSE, TRUE, NOW(), NOW(), 1, 1) RETURNING id`, uuid, org.ID, name, group.ID,
+		`INSERT INTO campaigns_campaign(uuid, org_id, name, group_id, is_archived, is_system, created_on, modified_on, created_by_id, modified_by_id) 
+		VALUES($1, $2, $3, $4, FALSE, FALSE, NOW(), NOW(), 1, 1) RETURNING id`, uuid, org.ID, name, group.ID,
 	)
 	require.NoError(t, err)
 	return &Campaign{id, uuid}

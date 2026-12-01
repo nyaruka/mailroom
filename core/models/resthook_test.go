@@ -13,12 +13,12 @@ import (
 func TestResthooks(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	rt.DB.MustExec(`INSERT INTO api_resthook(is_active, created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
-								   VALUES(TRUE, NOW(), NOW(), 'registration', 1, 1, 1);`)
-	rt.DB.MustExec(`INSERT INTO api_resthook(is_active, created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
-								   VALUES(TRUE, NOW(), NOW(), 'block', 1, 1, 1);`)
-	rt.DB.MustExec(`INSERT INTO api_resthook(is_active, deleted_on, created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
-								   VALUES(FALSE, NOW(), NOW(), NOW(), 'deleted', 1, 1, 1);`)
+	rt.DB.MustExec(`INSERT INTO api_resthook(created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
+								   VALUES(NOW(), NOW(), 'registration', 1, 1, 1);`)
+	rt.DB.MustExec(`INSERT INTO api_resthook(created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
+								   VALUES(NOW(), NOW(), 'block', 1, 1, 1);`)
+	rt.DB.MustExec(`INSERT INTO api_resthook(deleted_on, created_on, modified_on, slug, created_by_id, modified_by_id, org_id)
+								   VALUES(NOW(), NOW(), NOW(), 'deleted', 1, 1, 1);`)
 	rt.DB.MustExec(`INSERT INTO api_resthooksubscriber(is_active, created_on, modified_on, target_url, created_by_id, modified_by_id, resthook_id)
 											 VALUES(TRUE, NOW(), NOW(), 'https://foo.bar', 1, 1, 30001);`)
 	rt.DB.MustExec(`INSERT INTO api_resthooksubscriber(is_active, created_on, modified_on, target_url, created_by_id, modified_by_id, resthook_id)
