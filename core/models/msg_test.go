@@ -333,7 +333,11 @@ func TestResendMessages(t *testing.T) {
 	rt.DB.MustExec(`UPDATE msgs_msg SET visibility = 'D', folder = 'D', text = '' WHERE id = $1`, out6.ID)
 
 	// other failed message not included in set to resend
-	testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bb98-3637-778d-9dfc-0ab85c950d7c", testdb.TwilioChannel, testdb.Ann, "hi", nil, models.MsgStatusFailed, false)
+	out7 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bb98-3637-778d-9dfc-0ab85c950d7c", testdb.TwilioChannel, testdb.Ann, "hi", nil, models.MsgStatusFailed, false)
+
+	// segments left by the previous attempts
+	rt.DB.MustExec(`INSERT INTO msgs_msgsegment(channel_id, external_identifier, msg_id, status) VALUES($1, 'ext1', $2, 'F'), ($1, 'ext2', $2, 'D'), ($1, 'ext3', $3, 'D'), ($1, 'ext7', $4, 'F')`,
+		testdb.TwilioChannel.ID, out1.ID, out2.ID, out7.ID)
 
 	// give Bob's URN an affinity for the Vonage channel
 	rt.DB.MustExec(`UPDATE contacts_contacturn SET channel_id = $1 WHERE id = $2`, testdb.VonageChannel.ID, testdb.Bob.URNID)
@@ -369,6 +373,9 @@ func TestResendMessages(t *testing.T) {
 
 	assertdb.Query(t, rt.DB, `SELECT status, folder, failed_reason FROM msgs_msg WHERE id = $1`, out4.ID).Columns(map[string]any{"status": "F", "folder": "X", "failed_reason": "D"})
 	assertdb.Query(t, rt.DB, `SELECT status, folder, failed_reason FROM msgs_msg WHERE id = $1`, out5.ID).Columns(map[string]any{"status": "F", "folder": "X", "failed_reason": "D"})
+
+	// the resent messages' segments are gone so they can't decide the status of the new attempt
+	assertdb.Query(t, rt.DB, `SELECT external_identifier FROM msgs_msgsegment`).Returns("ext7")
 
 	// the deleted message is left in the deleted folder rather than being resurrected
 	assertdb.Query(t, rt.DB, `SELECT status, folder, visibility FROM msgs_msg WHERE id = $1`, out6.ID).Columns(map[string]any{"status": "F", "folder": "D", "visibility": "D"})
@@ -563,6 +570,10 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 	out4 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bada-2b39-7cac-9714-827df9ec6b91", testdb.AndroidChannel, testdb.Ann, "hi", nil, models.MsgStatusQueued, false)
 	rt.DB.MustExec(`UPDATE msgs_msg SET next_attempt = NOW() WHERE id = $1`, out2.ID) // awaiting a retry
 
+	// messages already delivered and read before segments, which later reports can't take backwards
+	out7 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bb9a-0b2c-7d4e-8f6a-1b2c3d4e5f60", testdb.AndroidChannel, testdb.Bob, "hi", nil, models.MsgStatusDelivered, false)
+	out8 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bb9a-5d7e-7f80-9a1b-2c3d4e5f6071", testdb.AndroidChannel, testdb.Cat, "hi", nil, models.MsgStatusRead, false)
+
 	// a message which already has a sent_on, and one which is incoming
 	out5 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bb09-f0e9-7489-a58e-69304a7941a0", testdb.AndroidChannel, testdb.Ann, "hi", nil, models.MsgStatusSent, false)
 	rt.DB.MustExec(`UPDATE msgs_msg SET sent_on = $2 WHERE id = $1`, out5.ID, sentOn)
@@ -579,6 +590,8 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 		{MsgUUID: out5.UUID, Status: models.MsgStatusDelivered, SentOn: &dlvdOn},
 		{MsgUUID: in1.UUID, Status: models.MsgStatusSent, SentOn: &sentOn, OverwriteSentOn: true},
 		{MsgUUID: out6.UUID, Status: models.MsgStatusFailed},
+		{MsgUUID: out7.UUID, Status: models.MsgStatusSent, SentOn: &sentOn, OverwriteSentOn: true},
+		{MsgUUID: out8.UUID, Status: models.MsgStatusDelivered, SentOn: &dlvdOn},
 		{MsgUUID: "0199bb96-3c4c-72f2-bacc-4b6ae4c592b3", Status: models.MsgStatusFailed},
 	})
 	assert.NoError(t, err)
@@ -595,14 +608,23 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 		Columns(map[string]any{"status": "E", "folder": "O", "sent_on": nil})
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on, next_attempt FROM msgs_msg WHERE id = $1`, out2.ID).
 		Columns(map[string]any{"status": "F", "folder": "X", "sent_on": nil, "next_attempt": nil})
-	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out3.ID).
-		Columns(map[string]any{"status": "S", "folder": "S", "sent_on": sentOn})
 
-	// delivery fills in sent_on when there isn't one, but never replaces one
+	// sending makes a message wired, with the reported status on a segment keyed by its UUID, and delivery fills in
+	// sent_on when there isn't one
+	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out3.ID).
+		Columns(map[string]any{"status": "W", "folder": "S", "sent_on": sentOn})
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out4.ID).
-		Columns(map[string]any{"status": "D", "folder": "S", "sent_on": dlvdOn})
+		Columns(map[string]any{"status": "W", "folder": "S", "sent_on": dlvdOn})
+	assertdb.Query(t, rt.DB, `SELECT external_identifier, status FROM msgs_msgsegment`).
+		Map(map[string]any{string(out3.UUID): "S", string(out4.UUID): "D"})
+	assertdb.Query(t, rt.DB, `SELECT msg_id FROM msgs_msgsegment WHERE external_identifier = $1`, string(out3.UUID)).
+		Returns(int64(out3.ID))
+
+	// a message already stored as sent predates segments so is still updated itself, but its sent_on isn't replaced
 	assertdb.Query(t, rt.DB, `SELECT status, folder, sent_on FROM msgs_msg WHERE id = $1`, out5.ID).
 		Columns(map[string]any{"status": "D", "folder": "S", "sent_on": sentOn})
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msg WHERE id = $1`, out7.ID).Returns("D")
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msg WHERE id = $1`, out8.ID).Returns("R")
 
 	// incoming messages and messages in other workspaces are left alone
 	assertdb.Query(t, rt.DB, `SELECT status, folder FROM msgs_msg WHERE id = $1`, in1.ID).
@@ -614,7 +636,7 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 	for _, tag := range tags {
 		byMsg[tag.EventUUID] = tag
 	}
-	assert.ElementsMatch(t, []events.EventUUID{out1.UUID, out2.UUID, out3.UUID, out4.UUID, out5.UUID}, slices.Collect(maps.Keys(byMsg)))
+	assert.ElementsMatch(t, []events.EventUUID{out1.UUID, out2.UUID, out3.UUID, out4.UUID, out5.UUID, out7.UUID, out8.UUID}, slices.Collect(maps.Keys(byMsg)))
 
 	if assert.Contains(t, byMsg, events.EventUUID(out2.UUID)) {
 		tag := byMsg[out2.UUID]
@@ -637,6 +659,24 @@ func TestUpdateAndroidMessageStatuses(t *testing.T) {
 			assert.Equal(t, tag.Data["created_on"].(time.Time).Add(90*24*time.Hour), *tag.TTL)
 		}
 	}
+
+	// later reports on wired messages only change their segments, which never go backwards, except that a sent report
+	// still replaces a sent_on filled in by delivery
+	rt.DB.MustExec(`UPDATE msgs_msg SET modified_on = '2025-01-01T00:00:00Z' WHERE id IN ($1, $2)`, out3.ID, out4.ID)
+
+	tags, err = models.UpdateAndroidMessageStatuses(ctx, rt.DB, testdb.Org1.ID, []*models.AndroidStatusUpdate{
+		{MsgUUID: out3.UUID, Status: models.MsgStatusDelivered, SentOn: &dlvdOn},
+		{MsgUUID: out4.UUID, Status: models.MsgStatusSent, SentOn: &sentOn, OverwriteSentOn: true},
+	})
+	assert.NoError(t, err)
+	assert.Len(t, tags, 2)
+
+	assertdb.Query(t, rt.DB, `SELECT status, sent_on, modified_on FROM msgs_msg WHERE id = $1`, out3.ID).
+		Columns(map[string]any{"status": "W", "sent_on": sentOn, "modified_on": time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)})
+	assertdb.Query(t, rt.DB, `SELECT status, sent_on FROM msgs_msg WHERE id = $1`, out4.ID).
+		Columns(map[string]any{"status": "W", "sent_on": sentOn})
+	assertdb.Query(t, rt.DB, `SELECT external_identifier, status FROM msgs_msgsegment`).
+		Map(map[string]any{string(out3.UUID): "D", string(out4.UUID): "D"})
 
 	// nothing to do is not an error
 	tags, err = models.UpdateAndroidMessageStatuses(ctx, rt.DB, testdb.Org1.ID, nil)

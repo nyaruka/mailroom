@@ -232,9 +232,11 @@ func TestRelayerSyncCommands(t *testing.T) {
 		"O1|contacts/new:inbound@2026-11-04": "1", // the message and the missed call are from the same new contact
 	})
 
-	// sent then delivered for the same message folds into one update keeping the sent timestamp
+	// sent then delivered for the same message folds into one update keeping the sent timestamp, with the delivery on
+	// its segment
 	assertdb.Query(t, rt.DB, `SELECT status, folder FROM msgs_msg WHERE id = $1`, out1.ID).
-		Columns(map[string]any{"status": "D", "folder": "S"})
+		Columns(map[string]any{"status": "W", "folder": "S"})
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msgsegment WHERE msg_id = $1`, out1.ID).Returns("D")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE id = $1 AND sent_on = '2025-05-04T12:30:47Z'`, out1.ID).Returns(1)
 
 	// the errored message stays in the outbox, so it's offered back to the relayer as well
@@ -424,7 +426,8 @@ func TestRelayerSyncDialects(t *testing.T) {
 	test.AssertEqualJSON(t, []byte(`{"cmds":[{"cmd":"ack","p_id":"7"}]}`), jsonx.MustMarshal(resp), "unexpected ack")
 
 	assertdb.Query(t, rt.DB, `SELECT status, folder FROM msgs_msg WHERE id = $1`, out1.ID).
-		Columns(map[string]any{"status": "S", "folder": "S"})
+		Columns(map[string]any{"status": "W", "folder": "S"})
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msgsegment WHERE msg_id = $1`, out1.ID).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE id = $1 AND sent_on = '2025-05-04T12:30:47Z'`, out1.ID).Returns(1)
 
 	// the long field names are read the same as the short ones
@@ -472,7 +475,8 @@ func TestRelayerSyncPreservesStatusesOnFailure(t *testing.T) {
 
 	// the status change we'd already accepted was still written, so the device isn't asked to send it again
 	assertdb.Query(t, rt.DB, `SELECT status, folder FROM msgs_msg WHERE id = $1`, out1.ID).
-		Columns(map[string]any{"status": "S", "folder": "S"})
+		Columns(map[string]any{"status": "W", "folder": "S"})
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msgsegment WHERE msg_id = $1`, out1.ID).Returns("S")
 
 	// and so was what the device reported about itself, with no response for it to count
 	assertdb.Query(t, rt.DB, `SELECT (sync_state->'android'->>'power_level')::int AS power_level, (sync_state->'android'->>'outgoing_command_count')::int AS outgoing FROM channels_channel WHERE id = $1`, testdb.AndroidChannel.ID).

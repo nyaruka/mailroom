@@ -863,7 +863,7 @@ RETURNING uuid`
 // message keeps its original msg_created event, and readers reduce its status items to the latest state with
 // failed ranking above everything (since nothing but a resend can follow it), so the failed and errored items from
 // the previous attempt have to go for the new attempt's statuses to show. Nothing else can be there because only
-// failed messages can be resent.
+// failed messages can be resent. Their segments go too, so that the new attempt's status isn't derived from them.
 func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, msgs []*Msg) ([]*MsgOut, []*EventTag, []dynamo.Key, error) {
 	channels := oa.SessionAssets().Channels()
 
@@ -879,6 +879,7 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 
 	// for the bulk db updates
 	resends := make([]any, 0, len(msgs))
+	resendIDs := make([]MsgID, 0, len(msgs))
 	refails := make([]MsgID, 0, len(msgs))
 	refailContacts := make(map[events.EventUUID]core.ContactUUID, len(msgs))
 
@@ -926,6 +927,7 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 			contact := contactsByID[msg.m.ContactID]
 
 			resends = append(resends, msg.m)
+			resendIDs = append(resendIDs, MsgID(msg.m.ID))
 			resent = append(resent, &MsgOut{
 				Msg:      msg,
 				URN:      cu,
@@ -948,6 +950,11 @@ func PrepareMessagesForResend(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 			refails = append(refails, MsgID(msg.m.ID))
 			refailContacts[msg.UUID()] = contactsByID[msg.m.ContactID].UUID()
 		}
+	}
+
+	// clear out the segments of the messages that can be resent before they're queued again
+	if _, err := rt.DB.ExecContext(ctx, `DELETE FROM msgs_msgsegment WHERE msg_id = ANY($1)`, pq.Array(resendIDs)); err != nil {
+		return nil, nil, nil, fmt.Errorf("error deleting segments of messages for resending: %w", err)
 	}
 
 	// update the messages that can be resent
@@ -1071,23 +1078,45 @@ type AndroidStatusUpdate struct {
 	OverwriteSentOn bool
 }
 
+// Sent and delivered reports are recorded on a single segment for the whole message, keyed by its UUID, and only move
+// the message itself to wired, so that later reports don't update the message at all. Messages already stored as sent
+// or delivered predate segments and are still updated directly.
+//
 // like sqlFailOldAndroidMessages the join to contacts_contact is only for the contact UUID needed by the event tags.
 // The direction and visibility checks are in the WHERE rather than only in the caller so that a message which changed
 // after we read it can't be given a folder that doesn't match its actual state.
 const sqlUpdateAndroidMsgStatuses = `
-   UPDATE msgs_msg
-      SET status = u.status, folder = u.folder, next_attempt = NULL, modified_on = NOW(),
-          sent_on = CASE WHEN u.overwrite_sent_on THEN u.sent_on ELSE COALESCE(msgs_msg.sent_on, u.sent_on) END
-     FROM UNNEST($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::bool[]) AS u(uuid, status, folder, sent_on, overwrite_sent_on), contacts_contact c
-    WHERE msgs_msg.uuid = u.uuid AND msgs_msg.org_id = $1 AND msgs_msg.direction = 'O' AND msgs_msg.visibility = 'V' AND c.id = msgs_msg.contact_id
-RETURNING msgs_msg.uuid AS msg_uuid, msgs_msg.status AS status, c.uuid AS contact_uuid`
+WITH m AS (
+    SELECT msgs_msg.id, msgs_msg.uuid, msgs_msg.channel_id, c.uuid AS contact_uuid, u.status AS reported, u.folder,
+           CASE WHEN u.status NOT IN ('S', 'D') THEN u.status
+                WHEN msgs_msg.status NOT IN ('S', 'D', 'R') THEN 'W'
+                WHEN msgs_msg.status = 'S' THEN u.status
+                ELSE msgs_msg.status END AS status,
+           CASE WHEN u.overwrite_sent_on THEN u.sent_on ELSE COALESCE(msgs_msg.sent_on, u.sent_on) END AS sent_on
+      FROM msgs_msg
+      JOIN UNNEST($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::bool[]) AS u(uuid, status, folder, sent_on, overwrite_sent_on) ON u.uuid = msgs_msg.uuid
+      JOIN contacts_contact c ON c.id = msgs_msg.contact_id
+     WHERE msgs_msg.org_id = $1 AND msgs_msg.direction = 'O' AND msgs_msg.visibility = 'V'
+       FOR UPDATE OF msgs_msg
+), updated AS (
+    UPDATE msgs_msg
+       SET status = m.status, folder = m.folder, next_attempt = NULL, modified_on = NOW(), sent_on = m.sent_on
+      FROM m
+     WHERE msgs_msg.id = m.id AND (msgs_msg.status, msgs_msg.folder, msgs_msg.sent_on) IS DISTINCT FROM (m.status, m.folder, m.sent_on)
+), segments AS (
+    INSERT INTO msgs_msgsegment AS sg (channel_id, external_identifier, msg_id, status)
+         SELECT m.channel_id, m.uuid::text, m.id, m.reported FROM m WHERE m.status = 'W'
+    ON CONFLICT (channel_id, external_identifier) DO UPDATE SET status = EXCLUDED.status
+      WHERE sg.status = 'W' OR (sg.status = 'S' AND EXCLUDED.status = 'D')
+)
+SELECT m.uuid AS msg_uuid, m.reported AS status, m.contact_uuid FROM m`
 
 // UpdateAndroidMessageStatuses applies status changes reported by an Android relayer to the given org's messages,
 // ignoring any which aren't outgoing and visible. Because they're all applied in a single statement, two updates for
 // the same message would silently overwrite each other, so callers have to fold those into one first.
 //
-// It returns an event tag recording the change for each message actually updated, to be queued to the history table
-// by the caller, because nothing else records these transitions.
+// It returns an event tag recording the reported status for each message it applied to, to be queued to the history
+// table by the caller, because nothing else records these transitions.
 func UpdateAndroidMessageStatuses(ctx context.Context, db DBorTx, orgID OrgID, updates []*AndroidStatusUpdate) ([]*EventTag, error) {
 	if len(updates) == 0 {
 		return nil, nil
