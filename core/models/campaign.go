@@ -346,6 +346,16 @@ func campaignPointEligibleContacts(ctx context.Context, db *sqlx.DB, groupID Gro
 	return contacts, nil
 }
 
+// CampaignFiredTallies gets the tally amounts by field which count the given number of contacts fired for by a campaign
+// point of the given type at the given time. Contacts skipped by the point's start mode aren't counted.
+func CampaignFiredTallies(orgID OrgID, pointType PointType, count int, t time.Time) map[string]int64 {
+	typ := "msg"
+	if pointType == PointTypeFlow {
+		typ = "flow"
+	}
+	return map[string]int64{TallyField(orgID, fmt.Sprintf("%s:%s", TallyCampaignsFired, typ), t): int64(count)}
+}
+
 // GetCampaignPointTypes returns a map of point ID to point type for the given IDs
 func GetCampaignPointTypes(ctx context.Context, db Queryer, ids []PointID) (map[PointID]PointType, error) {
 	result := make(map[PointID]PointType, len(ids))

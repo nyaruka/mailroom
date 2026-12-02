@@ -40,6 +40,10 @@ const (
 	// TicketOpenedTallies, TicketAssignedTallies and RecordTicketReply for what's counted.
 	TallyTickets = "tickets"
 
+	// TallyCampaignsFired prefixes the daily counts of contacts which campaign points fired for, by point type, e.g.
+	// campaigns/fired:flow@2026-11-03. See CampaignFiredTallies for what's counted.
+	TallyCampaignsFired = "campaigns/fired"
+
 	// TallyLLMs prefixes the daily usage tallies which LLM services can record, e.g. llms/foo/tokens:in@2026-11-02
 	TallyLLMs = "llms"
 )
@@ -48,9 +52,10 @@ const (
 // without one, such as the org msgs/ ones, are kept forever.
 var tallyRetention = map[tallyOwner]map[string]time.Duration{
 	tallyOwnerOrg: {
-		TallyEmailsShared + "@": 90 * 24 * time.Hour,
-		TallyContactsNew + ":":  400 * 24 * time.Hour,
-		TallyLLMs + "/":         90 * 24 * time.Hour,
+		TallyEmailsShared + "@":   90 * 24 * time.Hour,
+		TallyContactsNew + ":":    400 * 24 * time.Hour,
+		TallyCampaignsFired + ":": 400 * 24 * time.Hour,
+		TallyLLMs + "/":           90 * 24 * time.Hour,
 	},
 	tallyOwnerFlow: {
 		flowMsgsInDateScope: 400 * 24 * time.Hour,

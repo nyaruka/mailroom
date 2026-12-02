@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/random"
 	"github.com/nyaruka/goflow/core"
@@ -36,6 +37,9 @@ func TestBulkCampaignTrigger(t *testing.T) {
 		ContactIDs:  []models.ContactID{testdb.Bob.ID, testdb.Ann.ID, testdb.Dan.ID},
 	}
 
+	flowFiredField := models.TallyField(testdb.Org1.ID, models.TallyCampaignsFired+":flow", dates.Now())
+	msgFiredField := models.TallyField(testdb.Org1.ID, models.TallyCampaignsFired+":msg", dates.Now())
+
 	oa := testdb.Org1.Load(t, rt)
 	err := task.Perform(ctx, rt, oa, testTaskID)
 	assert.NoError(t, err)
@@ -56,6 +60,8 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	// check we recorded recent triggers for this event
 	assertvk.Keys(t, vc, "recent_campaign_fires:*", []string{"recent_campaign_fires:10002"})
 	assertvk.ZRange(t, vc, "recent_campaign_fires:10002", 0, -1, []string{"wrXq9q//T/|10001", "jrMHV0HyTS|10000|skipped", "fXuirt6AsF|10003"})
+
+	assertvk.HGet(t, vc, "{tallies}:live", flowFiredField, "2")
 
 	// create task for event #2 (single message, start mode PASSIVE)
 	task = &tasks.BulkCampaignTrigger{
@@ -81,6 +87,9 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	assertvk.ZRange(t, vc, "recent_campaign_fires:10001", 0, -1, []string{"pMNVFZUfmz|10001", "8+iThNZAa4|10000", "FKijgYoWRm|10003"})
 	assertvk.ZRange(t, vc, "recent_campaign_fires:10002", 0, -1, []string{"wrXq9q//T/|10001", "jrMHV0HyTS|10000|skipped", "fXuirt6AsF|10003"})
 
+	assertvk.HGet(t, vc, "{tallies}:live", flowFiredField, "2")
+	assertvk.HGet(t, vc, "{tallies}:live", msgFiredField, "3")
+
 	// create task for event #1 (Favorites, start mode INTERRUPT)
 	task = &tasks.BulkCampaignTrigger{
 		PointID:     testdb.RemindersPoint1.ID,
@@ -99,6 +108,9 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Bob.UUID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Ann.UUID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Dan.UUID).Returns(1)
+
+	assertvk.HGet(t, vc, "{tallies}:live", flowFiredField, "5")
+	assertvk.HGet(t, vc, "{tallies}:live", msgFiredField, "3")
 
 	// test task when campaign point has been deleted
 	rt.DB.MustExec(`UPDATE campaigns_campaignevent SET is_active = FALSE WHERE id = $1`, testdb.RemindersPoint1.ID)
@@ -141,6 +153,17 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Bob.UUID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Ann.UUID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Dan.UUID).Returns(1)
+
+	// skipped tasks don't add to the tally
+	assertvk.HGet(t, vc, "{tallies}:live", flowFiredField, "5")
+	assertvk.HGet(t, vc, "{tallies}:live", msgFiredField, "3")
+
+	// they're kept for 400 days
+	_, err = rt.Tallies.Flush(ctx, vc, models.NewTallyStore(rt.DB, rt.Tallies.KeyBase()), 10)
+	assert.NoError(t, err)
+
+	expiresOn := dates.Now().UTC().AddDate(0, 0, 400).Format(time.DateOnly)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM orgs_orgtally WHERE org_id = $1 AND scope LIKE 'campaigns/fired:%' AND expires_on = $2`, testdb.Org1.ID, expiresOn).Returns(2)
 }
 
 func TestBulkCampaignTriggerModes(t *testing.T) {
