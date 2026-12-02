@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -42,6 +43,9 @@ const (
 	maxGatherDigits = 32  // digits to collect when the flow doesn't want a fixed number
 
 	defaultFinishKey = "#" // ends digit collection when the flow wants neither a fixed number nor a key
+
+	// the most of a callback's body that is read
+	maxBodyBytes = 64 * 1024
 
 	// how long the actions of a sprint that are still to be sent stay queued
 	queueTTL = 60 * 60
@@ -80,21 +84,80 @@ const (
 // TODO(mnotify): unconfirmed - callbacks are a GET with query parameters rather than a POST with a JSON body
 type params map[string]string
 
-func requestParams(r *http.Request) params {
-	query := r.URL.Query()
-
-	// in order so that which wins of a parameter given under two names is always the same
-	ps := make(params)
-	for _, name := range slices.Sorted(maps.Keys(query)) {
+// add sets parameters that aren't already set, in order of name so that which wins of a parameter given under two
+// names is always the same
+func (p params) add(values map[string]string) {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
 		key := strings.ToLower(strings.ReplaceAll(name, "_", ""))
-		if ps[key] == "" {
-			ps[key] = query.Get(name)
+		if p[key] == "" {
+			p[key] = values[name]
 		}
 	}
+}
+
+// queryParams gets the parameters in the URL of a callback
+func queryParams(r *http.Request) params {
+	query := r.URL.Query()
+	values := make(map[string]string, len(query))
+	for name := range query {
+		values[name] = query.Get(name)
+	}
+
+	ps := make(params)
+	ps.add(values)
+	return ps
+}
+
+// requestParams gets the parameters of a callback, which the provider documents as being in its URL but also
+// shows as a JSON body, so they're taken from the URL and then from a body as JSON or a form
+func requestParams(r *http.Request) params {
+	ps := queryParams(r)
+	ps.add(bodyParams(r))
 
 	// values aren't consistent in their case either
 	ps[paramAction] = strings.ToLower(strings.TrimSpace(ps[paramAction]))
 	return ps
+}
+
+// bodyParams gets the parameters in the body of a callback, leaving the body to be read again
+func bodyParams(r *http.Request) map[string]string {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	if err != nil || len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+
+	values := make(map[string]string)
+
+	asJSON := make(map[string]any)
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	if err := d.Decode(&asJSON); err == nil {
+		for name, value := range asJSON {
+			switch typed := value.(type) {
+			case string:
+				values[name] = typed
+			case json.Number:
+				values[name] = typed.String()
+			case bool:
+				values[name] = strconv.FormatBool(typed)
+			}
+		}
+		return values
+	}
+
+	if form, err := url.ParseQuery(string(body)); err == nil {
+		for name := range form {
+			values[name] = form.Get(name)
+		}
+	}
+	return values
 }
 
 func (p params) Get(name string) string { return p[name] }
@@ -303,7 +366,7 @@ func (s *service) PreprocessStatus(ctx context.Context, rt *runtime.Runtime, r *
 // ValidateRequestSignature implements ivr.Service. Callbacks aren't signed, so instead the callback URL configured
 // for the channel's number carries a secret.
 func (s *service) ValidateRequestSignature(r *http.Request) error {
-	if subtle.ConstantTimeCompare([]byte(requestParams(r).Get(paramToken)), []byte(s.secret)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(queryParams(r).Get(paramToken)), []byte(s.secret)) != 1 {
 		return errors.New("invalid token")
 	}
 	return nil

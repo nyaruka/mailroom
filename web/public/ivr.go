@@ -34,8 +34,9 @@ func init() {
 	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/status", newIVRHandler(handleStatus, models.ChannelLogTypeIVRStatus))
 	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/incoming", newIVRHandler(handleIncoming, models.ChannelLogTypeIVRIncoming))
 
-	// for providers that send every callback for a channel to one URL, and as a GET
+	// for providers that send every callback for a channel to one URL
 	web.InternetRoute(http.MethodGet, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/callback", newIVRHandler(handleRouted, models.ChannelLogTypeIVRCallback))
+	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/callback", newIVRHandler(handleRouted, models.ChannelLogTypeIVRCallback))
 }
 
 type ivrHandlerFn func(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, r *http.Request, w http.ResponseWriter) (*models.Call, error)
@@ -287,7 +288,7 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 		return call, err
 	case ivr.ActionNone:
 		// failing a call over a callback we don't understand would be worse than not acting on it
-		slog.Warn("ignoring unrecognized IVR callback", "channel", ch.UUID(), "action", r.URL.Query().Get("action"))
+		slog.Warn("ignoring unrecognized IVR callback", "channel", ch.UUID())
 		return nil, svc.WriteEmptyResponse(w, "unrecognized callback, ignoring")
 	}
 
