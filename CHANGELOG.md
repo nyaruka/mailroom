@@ -1,3 +1,7 @@
+## v26.3.173 (2026-12-02)
+ * Stop writing webhook call logs to Postgres and keep only the DynamoDB write
+ * Drop flow lookup no longer needed by webhook called handler
+
 ## v26.3.172 (2026-12-02)
  * Accept mNotify callbacks as a POST with parameters in the body and tighten how they are read
  * Limit the size of IVR callback bodies
