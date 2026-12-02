@@ -134,7 +134,7 @@ func (s *service) RequestCall(number urns.URN, handleURL string, statusURL strin
 	body := &CallRequest{
 		FromNumber: strings.TrimPrefix(s.channel.Address(), "+"),
 		ToNumber:   strings.TrimPrefix(number.Path(), "+"),
-		UUID:       string(s.channel.UUID()),
+		UUID:       callUUID, // each call is its own batch
 		UniqueID:   callUUID,
 		Context:    contextOutgoing,
 	}

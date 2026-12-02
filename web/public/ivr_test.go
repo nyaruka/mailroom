@@ -18,6 +18,7 @@ import (
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/svclogs"
+	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/test"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner/clocks"
@@ -343,7 +344,16 @@ func TestMNotifyIVR(t *testing.T) {
 		slog.Info("test server called", "method", r.Method, "url", r.URL.String(), "body", body)
 
 		assert.Equal(t, "key123", r.URL.Query().Get("key"))
-		w.Write([]byte(`{"success": true, "message": "New record created successfully"}`))
+
+		// each call is requested as its own batch, identified like the call itself by our UUID for it
+		req := &mnotify.CallRequest{}
+		require.NoError(t, json.Unmarshal(body, req))
+		assert.True(t, uuids.Is(req.UUID))
+		assert.Equal(t, req.UUID, req.UniqueID)
+		assert.Equal(t, "16055550000", req.FromNumber)
+		assert.Equal(t, "outgoing", req.Context)
+
+		w.Write([]byte(`{"success": true, "message": "New record created successfully", "data": ` + string(body) + `}`))
 	}))
 	defer mockMNotify.Close()
 
