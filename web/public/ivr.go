@@ -39,6 +39,9 @@ func init() {
 	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/callback", newIVRHandler(handleRouted, models.ChannelLogTypeIVRCallback))
 }
 
+// the most we'll read from a provider, none of which has reason to send us anything near this
+const ivrMaxBodyBytes = 1 << 20
+
 type ivrHandlerFn func(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, r *http.Request, w http.ResponseWriter) (*models.Call, error)
 
 func newIVRHandler(handler ivrHandlerFn, logType svclogs.Type) web.Handler {
@@ -68,6 +71,9 @@ func newIVRHandler(handler ivrHandlerFn, logType svclogs.Type) web.Handler {
 		if svc == nil {
 			return writeGenericErrorResponse(w, fmt.Errorf("unable to get service for channel: %s: %w", ch.UUID(), err))
 		}
+
+		// the body is read in full to be logged, and before we know that the request is genuine
+		r.Body = http.MaxBytesReader(w, r.Body, ivrMaxBodyBytes)
 
 		recorder, err := httpx.NewRecorder(r, w, true)
 		if err != nil {
@@ -288,7 +294,7 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 		return call, err
 	case ivr.ActionNone:
 		// failing a call over a callback we don't understand would be worse than not acting on it
-		slog.Warn("ignoring unrecognized IVR callback", "channel", ch.UUID())
+		slog.Warn("ignoring unrecognized IVR callback", "channel", ch.UUID(), "http_request", loggable(r, svc.RedactValues(ch)))
 		return nil, svc.WriteEmptyResponse(w, "unrecognized callback, ignoring")
 	}
 

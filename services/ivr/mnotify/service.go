@@ -44,9 +44,6 @@ const (
 
 	defaultFinishKey = "#" // ends digit collection when the flow wants neither a fixed number nor a key
 
-	// the most of a callback's body that is read
-	maxBodyBytes = 64 * 1024
-
 	// how long the actions of a sprint that are still to be sent stay queued
 	queueTTL = 60 * 60
 
@@ -81,16 +78,23 @@ const (
 )
 
 // params are the parameters of a callback, keyed by name without case or underscores.
-// TODO(mnotify): unconfirmed - callbacks are a GET with query parameters rather than a POST with a JSON body
+// TODO(mnotify): unconfirmed - whether callbacks carry these in their URL or in a body, so both are read
 type params map[string]string
 
-// add sets parameters that aren't already set, in order of name so that which wins of a parameter given under two
-// names is always the same
+// add sets the parameters from one part of a request that weren't in an earlier part. Within a part the first
+// name in order that has a value wins, so that which wins of a parameter given under two names is always the same.
 func (p params) add(values map[string]string) {
+	part := make(params, len(values))
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		key := strings.ToLower(strings.ReplaceAll(name, "_", ""))
-		if p[key] == "" {
-			p[key] = values[name]
+		if part[key] == "" {
+			part[key] = values[name]
+		}
+	}
+
+	for key, value := range part {
+		if _, set := p[key]; !set {
+			p[key] = value
 		}
 	}
 }
@@ -119,21 +123,36 @@ func requestParams(r *http.Request) params {
 	return ps
 }
 
-// bodyParams gets the parameters in the body of a callback, leaving the body to be read again
+// parsedBody is the body of a request that has been read for its parameters, and can still be read
+type parsedBody struct {
+	io.Reader
+	values map[string]string
+}
+
+func (b *parsedBody) Close() error { return nil }
+
+// bodyParams gets the parameters in the body of a callback, reading it only once however often they're asked for
 func bodyParams(r *http.Request) map[string]string {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
-
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
-	r.Body.Close()
-	r.Body = io.NopCloser(bytes.NewReader(body))
-
-	if err != nil || len(bytes.TrimSpace(body)) == 0 {
-		return nil
+	if parsed, ok := r.Body.(*parsedBody); ok {
+		return parsed.values
 	}
 
+	body, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+
+	parsed := &parsedBody{Reader: bytes.NewReader(body), values: parseBody(body)}
+	r.Body = parsed
+	return parsed.values
+}
+
+func parseBody(body []byte) map[string]string {
 	values := make(map[string]string)
+	if len(bytes.TrimSpace(body)) == 0 {
+		return values
+	}
 
 	asJSON := make(map[string]any)
 	d := json.NewDecoder(bytes.NewReader(body))
@@ -152,10 +171,10 @@ func bodyParams(r *http.Request) map[string]string {
 		return values
 	}
 
-	if form, err := url.ParseQuery(string(body)); err == nil {
-		for name := range form {
-			values[name] = form.Get(name)
-		}
+	// a form that is only wrong in part still gives us the rest
+	form, _ := url.ParseQuery(string(body))
+	for name := range form {
+		values[name] = form.Get(name)
 	}
 	return values
 }
