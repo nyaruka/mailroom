@@ -37,7 +37,7 @@ func TestContacts(t *testing.T) {
 
 	rt.DB.MustExec(`DELETE FROM contacts_contacturn WHERE contact_id = $1`, testdb.Cat.ID)
 	rt.DB.MustExec(`DELETE FROM contacts_contactgroup_contacts WHERE contact_id = $1`, testdb.Cat.ID)
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE WHERE id = $1`, testdb.Dan.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Dan.ID)
 	rt.DB.MustExec(`UPDATE contacts_contact SET email = 'bob@example.com' WHERE id = $1`, testdb.Bob.ID)
 
 	mcs, err := models.LoadContacts(ctx, rt.DB, org, []models.ContactID{testdb.Ann.ID, testdb.Bob.ID, testdb.Cat.ID, testdb.Dan.ID})
@@ -410,9 +410,12 @@ func TestGetOrCreateContactsFromURNsRace(t *testing.T) {
 func TestGetContactIDsFromReferences(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Cat.ID)
+
 	ids, err := models.GetContactIDsFromReferences(ctx, rt.DB, testdb.Org1.ID, []*core.ContactReference{
 		core.NewContactReference(testdb.Ann.UUID, "Ann"),
 		core.NewContactReference(testdb.Bob.UUID, "Bob"),
+		core.NewContactReference(testdb.Cat.UUID, "Cat"), // deleted
 	})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []models.ContactID{testdb.Ann.ID, testdb.Bob.ID}, ids)
@@ -421,7 +424,7 @@ func TestGetContactIDsFromReferences(t *testing.T) {
 func TestGetActiveContactUUIDs(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE WHERE id = $1`, testdb.Bob.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Bob.ID)
 
 	uuids, err := models.GetActiveContactUUIDs(ctx, rt.DB, []core.ContactUUID{
 		testdb.Ann.UUID,
@@ -440,6 +443,8 @@ func TestGetActiveContactUUIDs(t *testing.T) {
 func TestContactExists(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Dan.ID)
+
 	tcs := []struct {
 		orgID    models.OrgID
 		uuid     core.ContactUUID
@@ -454,6 +459,7 @@ func TestContactExists(t *testing.T) {
 		{testdb.Org1.ID, testdb.Bob.UUID, testdb.DoctorsGroup.ID, models.NilContactStatus, false}, // not a doctor
 		{testdb.Org1.ID, testdb.Ann.UUID, models.GroupID(0), models.ContactStatusActive, true},
 		{testdb.Org1.ID, testdb.Ann.UUID, models.GroupID(0), models.ContactStatusBlocked, false}, // not blocked
+		{testdb.Org1.ID, testdb.Dan.UUID, models.GroupID(0), models.NilContactStatus, false},     // deleted
 	}
 
 	for i, tc := range tcs {
@@ -466,13 +472,12 @@ func TestContactExists(t *testing.T) {
 func TestGetContactIDsPage(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	// first page should return contacts
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Bob.ID)
+
+	// first page should return contacts, skipping deleted ones
 	ids, err := models.GetContactIDsPage(ctx, rt.DB, testdb.Org1.ID, models.NilContactID, 3)
 	require.NoError(t, err)
-	assert.Len(t, ids, 3)
-	assert.Contains(t, ids, testdb.Ann.ID)
-	assert.Contains(t, ids, testdb.Bob.ID)
-	assert.Contains(t, ids, testdb.Cat.ID)
+	assert.Equal(t, []models.ContactID{testdb.Ann.ID, testdb.Cat.ID, testdb.Dan.ID}, ids)
 
 	// second page using last ID as cursor
 	ids2, err := models.GetContactIDsPage(ctx, rt.DB, testdb.Org1.ID, ids[len(ids)-1], 3)
@@ -493,7 +498,7 @@ func TestGetContactIDsWithActiveTicketPage(t *testing.T) {
 	testdb.InsertOpenTicket(t, rt, "01992f54-5ab6-7a1c-8f9e-1b2c3d4e5f60", testdb.Org1, testdb.Dan, testdb.DefaultTopic, time.Now(), nil)
 	testdb.InsertOpenTicket(t, rt, "01992f54-5ab6-7b2d-9a0f-2c3d4e5f6071", testdb.Org2, testdb.Org2Contact, testdb.Org2DefaultTopic, time.Now(), nil)
 
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE WHERE id = $1`, testdb.Dan.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Dan.ID)
 
 	ids, err := models.GetContactIDsWithActiveTicketPage(ctx, rt.DB, testdb.Org1.ID, models.NilContactID, 1)
 	require.NoError(t, err)
