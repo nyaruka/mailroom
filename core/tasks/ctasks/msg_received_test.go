@@ -43,7 +43,7 @@ func TestMsgReceivedTask(t *testing.T) {
 
 	// create a deleted contact
 	deleted := testdb.InsertContact(t, rt, testdb.Org1, "116e40b1-cecb-4be7-9dea-1a21141a05bc", "Del", "eng", models.ContactStatusActive)
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, deleted.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET deleted_on = NOW() WHERE id = $1`, deleted.ID)
 
 	// give Ann, Bob and the blocked contact some tickets...
 	openTickets := map[*testdb.Contact][]*testdb.Ticket{

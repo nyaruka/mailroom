@@ -46,7 +46,7 @@ func TestPublish(t *testing.T) {
 	insertVisitor("a13c5a1e-1f73-4b4d-8f2e-8a6c9d0b7e2f", "Throttled012345678901234", wch)
 	insertVisitor("0b7e2f4a-9d0b-4f2e-8a6c-c5a1e1f73b4d", "ZyXwVu9876543210TsRqPoNm", testdb.TwilioChannel)
 	gone := insertVisitor("4f2e8a6c-c5a1-4e1f-b3b4-9d0b7e2f4a13", "InActive0123456789abcdef", wch)
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, gone.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET deleted_on = NOW() WHERE id = $1`, gone.ID)
 
 	vc := rt.VK.Get()
 	defer vc.Close()

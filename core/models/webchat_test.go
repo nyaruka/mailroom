@@ -36,7 +36,7 @@ func TestGetWebChatVisitor(t *testing.T) {
 	assert.Equal(t, &models.WebChatVisitor{OrgID: testdb.Org1.ID, ContactUUID: contact.UUID}, v)
 
 	// a found visitor is cached
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, contact.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET deleted_on = NOW() WHERE id = $1`, contact.ID)
 
 	v, err = models.GetWebChatVisitor(ctx, wch.UUID, "AbCdEf0123456789GhIjKlMn")
 	require.NoError(t, err)
