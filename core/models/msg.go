@@ -1079,8 +1079,7 @@ type AndroidStatusUpdate struct {
 }
 
 // Sent and delivered reports are recorded on a single segment for the whole message, keyed by its UUID, and only move
-// the message itself to wired, so that later reports don't update the message at all. Messages already stored as sent
-// or delivered predate segments and are still updated directly.
+// the message itself to wired, so that later reports don't update the message at all.
 //
 // like sqlFailOldAndroidMessages the join to contacts_contact is only for the contact UUID needed by the event tags.
 // The direction and visibility checks are in the WHERE rather than only in the caller so that a message which changed
@@ -1088,10 +1087,7 @@ type AndroidStatusUpdate struct {
 const sqlUpdateAndroidMsgStatuses = `
 WITH m AS (
     SELECT msgs_msg.id, msgs_msg.uuid, msgs_msg.channel_id, c.uuid AS contact_uuid, u.status AS reported, u.folder,
-           CASE WHEN u.status NOT IN ('S', 'D') THEN u.status
-                WHEN msgs_msg.status NOT IN ('S', 'D', 'R') THEN 'W'
-                WHEN msgs_msg.status = 'S' THEN u.status
-                ELSE msgs_msg.status END AS status,
+           CASE WHEN u.status IN ('S', 'D') THEN 'W' ELSE u.status END AS status,
            CASE WHEN u.overwrite_sent_on THEN u.sent_on ELSE COALESCE(msgs_msg.sent_on, u.sent_on) END AS sent_on
       FROM msgs_msg
       JOIN UNNEST($2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::bool[]) AS u(uuid, status, folder, sent_on, overwrite_sent_on) ON u.uuid = msgs_msg.uuid
