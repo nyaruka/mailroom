@@ -1,3 +1,8 @@
+## v26.3.172 (2026-12-02)
+ * Accept mNotify callbacks as a POST with parameters in the body and tighten how they are read
+ * Limit the size of IVR callback bodies
+ * Tally campaign fires per day by point type
+
 ## v26.3.171 (2026-12-02)
  * Add mNotify IVR service
  * Match mNotify callback parameters ignoring case and underscores
