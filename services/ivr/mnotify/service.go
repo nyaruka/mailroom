@@ -58,12 +58,12 @@ const (
 	paramRecordingURL = "recordingurl"
 	paramToken        = "token"
 
-	// the tracking id we gave when starting a call. Whether callbacks carry it isn't in the provider's published
-	// reference.
+	// the tracking id we gave when starting a call
+	// TODO(mnotify): unconfirmed - whether callbacks carry it
 	paramUniqueID = "uniqueid"
 
-	// the outcome of a call that has ended. These aren't in the provider's published reference, so are assumptions
-	// until we've seen real callbacks.
+	// the outcome of a call that has ended
+	// TODO(mnotify): unconfirmed - names, values, and that they're sent when a call ends rather than when answered
 	paramDisposition = "disposition"
 	paramDuration    = "duration"
 
@@ -76,7 +76,8 @@ const (
 	contextOutgoing = "outgoing"
 )
 
-// params are the parameters of a callback, keyed by name without case or underscores
+// params are the parameters of a callback, keyed by name without case or underscores.
+// TODO(mnotify): unconfirmed - callbacks are a GET with query parameters rather than a POST with a JSON body
 type params map[string]string
 
 func requestParams(r *http.Request) params {
@@ -189,6 +190,7 @@ func (s *service) CallbackAction(r *http.Request) string {
 	case "":
 	default:
 		// the end of something we don't ask for isn't something to act on
+		// TODO(mnotify): unconfirmed - what response means "do nothing", as for now this is answered with a hangup
 		return ivr.ActionNone
 	}
 
@@ -229,7 +231,7 @@ func (s *service) StatusForRequest(r *http.Request) (models.CallStatus, models.C
 		}
 		return models.CallStatusInProgress, "", 0
 	default:
-		slog.Error("unknown call disposition in status callback", "disposition", q.Get(paramDisposition))
+		slog.Warn("unknown call disposition in status callback", "disposition", q.Get(paramDisposition))
 		return models.CallStatusFailed, models.CallErrorProvider, 0
 	}
 }
@@ -276,8 +278,8 @@ func (s *service) PreprocessResume(ctx context.Context, rt *runtime.Runtime, cal
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	// this takes each end of a playback to be reported once - one that was reported again would get the action
-	// after the one it should
+	// TODO(mnotify): unconfirmed - that each end of a playback is reported once, as one reported again would get
+	// the action after the one it should
 	next, err := valkey.Bytes(valkey.DoContext(vc, ctx, "LPOP", queueKey(call.UUID())))
 	if err != nil && err != valkey.ErrNil {
 		return nil, fmt.Errorf("error popping queued action: %w", err)
@@ -337,6 +339,7 @@ func (s *service) URNForRequest(r *http.Request) (urns.URN, error) {
 }
 
 // CallIDForRequest implements ivr.Service
+// TODO(mnotify): unconfirmed - that the sequence id is stable and unique for a call
 func (s *service) CallIDForRequest(r *http.Request) (string, error) {
 	id := requestParams(r).Get(paramSequenceID)
 	if id == "" {
@@ -390,6 +393,7 @@ func (s *service) WriteErrorResponse(w http.ResponseWriter, err error) error {
 }
 
 // WriteEmptyResponse implements ivr.Service
+// TODO(mnotify): unconfirmed - hanging up is the only response we know of, which ends calls we meant to ignore
 func (s *service) WriteEmptyResponse(w http.ResponseWriter, msg string) error {
 	return s.writeResponse(w, hangupResponse(msg))
 }
@@ -429,7 +433,7 @@ func ActionsForSprint(cfg *runtime.Config, es []events.Event) ([]*Action, error)
 		case *events.IVRCreated:
 			if len(event.Msg.Attachments()) == 0 {
 				// we can only play audio so there's nothing we can do with a message that is only text
-				slog.Error("skipping IVR message without audio as channel has no text to speech", "text", event.Msg.Text())
+				slog.Warn("skipping IVR message without audio as channel has no text to speech", "text", event.Msg.Text())
 				continue
 			}
 			for _, a := range event.Msg.Attachments() {

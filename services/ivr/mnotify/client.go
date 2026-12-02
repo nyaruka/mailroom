@@ -14,7 +14,8 @@ type CallRequest struct {
 	Context    string `json:"context"`
 }
 
-// CallResponse is the response to a request to start an outgoing call
+// CallResponse is the response to a request to start an outgoing call.
+// TODO(mnotify): unconfirmed - one reference shows `"status": "success"` rather than a boolean `success`
 type CallResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
@@ -29,7 +30,7 @@ type Playback struct {
 type GetDigits struct {
 	URL         string `json:"url,omitempty"`
 	NumDigits   int    `json:"num_digits,omitempty"`
-	Timeout     int    `json:"timeout,omitempty"` // in milliseconds
+	Timeout     int    `json:"timeout,omitempty"` // TODO(mnotify): unconfirmed - in milliseconds
 	FinishOnKey string `json:"finish_on_key,omitempty"`
 	SkipAudio   bool   `json:"skip_audio,omitempty"`
 }
@@ -54,7 +55,8 @@ type Action struct {
 	Hangup    *Hangup    `json:"hangup,omitempty"`
 }
 
-// Response is what we write back in reply to a callback
+// Response is what we write back in reply to a callback.
+// TODO(mnotify): unconfirmed - a reference describes the actions wrapper but its examples omit it
 type Response struct {
 	Actions *Action `json:"actions"`
 	Message string  `json:"message,omitempty"`
