@@ -1,3 +1,11 @@
+## v26.3.171 (2026-12-02)
+ * Add mNotify IVR service
+ * Match mNotify callback parameters ignoring case and underscores
+ * Keep mNotify callback secrets out of request logs and don't restart calls on repeated callbacks
+ * Request each mNotify call as its own batch
+ * Flag unconfirmed mNotify provider assumptions and log skips as warnings
+ * Read contact deleted_on instead of is_active
+
 ## v26.3.170 (2026-12-01)
  * Record sent and delivered reports from Android relayers on a message segment rather than the message
  * Clear a message's segments when it's resent and don't let reports take messages stored before segments backwards
