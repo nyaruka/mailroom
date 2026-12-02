@@ -3,11 +3,13 @@ package public_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/nyaruka/mailroom/v26/web"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -426,6 +428,27 @@ func TestMNotifyIVR(t *testing.T) {
 		assert.NotContains(t, string(jsonx.MustMarshal(log)), "key123") // API key redacted
 		assert.NotContains(t, string(jsonx.MustMarshal(log)), "sesame") // callback secret redacted
 	}
+
+	// a body that is too big isn't read, whether or not the request is genuine
+	wg := &sync.WaitGroup{}
+	server := web.NewServer(ctx, rt, wg)
+	server.Start()
+	defer server.Stop()
+	time.Sleep(100 * time.Millisecond)
+
+	callbackURL := fmt.Sprintf("http://localhost:%d/mr/ivr/c/%s/callback?token=sesame", rt.Config.InternetPort, channel.UUID)
+
+	resp, err := http.Post(callbackURL, "application/json", strings.NewReader(`{"sequenceId": "9001", "action": "dial"}`))
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	assert.JSONEq(t, `{"actions": {"hangup": {}}, "message": "unrecognized callback, ignoring"}`, string(body))
+
+	resp, err = http.Post(callbackURL, "application/json", strings.NewReader(`{"sequenceId": "9001", "action": "`+strings.Repeat("x", 2<<20)+`"}`))
+	require.NoError(t, err)
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	assert.JSONEq(t, `{"actions": {"hangup": {}}, "message": "error reading request body: error dumping request: http: request body too large"}`, string(body))
 }
 
 func getCallLogs(t *testing.T, rt *runtime.Runtime, ch *testdb.Channel) []*httpx.Log {

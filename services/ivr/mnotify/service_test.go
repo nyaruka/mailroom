@@ -1,8 +1,10 @@
 package mnotify_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,6 +127,12 @@ func TestService(t *testing.T) {
 
 	request := func(query string) *http.Request {
 		return httptest.NewRequest(http.MethodGet, "https://mailroom.io/mr/ivr/c/"+string(ch.UUID)+"/callback?"+query, nil)
+	}
+
+	post := func(query, contentType, body string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://mailroom.io/mr/ivr/c/"+string(ch.UUID)+"/callback?"+query, strings.NewReader(body))
+		r.Header.Set("Content-Type", contentType)
+		return r
 	}
 
 	// requests are authenticated by token
@@ -252,6 +260,70 @@ func TestService(t *testing.T) {
 
 	_, err = svc.ResumeForRequest(request("action=dial"))
 	assert.EqualError(t, err, "unable to resume for action: dial")
+
+	// parameters can also come in a body, as JSON
+	posted := post("token=sesame", "application/json", `{"callerId": "233541234567", "extension": "0501234567", "sequenceId": 483930111, "isStarting": true, "context": "outgoing"}`)
+	assert.NoError(t, svc.ValidateRequestSignature(posted))
+	assert.Equal(t, ivr.ActionStart, router.CallbackAction(posted))
+
+	urn, err = svc.URNForRequest(posted)
+	assert.NoError(t, err)
+	assert.Equal(t, urns.URN("tel:+233541234567"), urn)
+
+	callID, err = svc.CallIDForRequest(posted)
+	assert.NoError(t, err)
+	assert.Equal(t, "483930111", callID)
+
+	// or as a form
+	keyed := post("token=sesame", "application/x-www-form-urlencoded", "caller_id=233541234567&dtmf=42&sequenceId=483930111&isStarting=1")
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(keyed))
+
+	resume, err = svc.ResumeForRequest(keyed)
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Input: "42"}, resume)
+
+	// the URL wins over the body
+	resume, err = svc.ResumeForRequest(post("token=sesame&dtmf=1", "application/json", `{"dtmf": "2"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Input: "1"}, resume)
+
+	// even when it has no value
+	resume, err = svc.ResumeForRequest(post("token=sesame&action=get_digits&dtmf=", "application/json", `{"dtmf": "2"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{}, resume)
+
+	// a body can come with a GET
+	got := httptest.NewRequest(http.MethodGet, "https://mailroom.io/mr/ivr/c/"+string(ch.UUID)+"/callback?token=sesame", strings.NewReader(`{"CallerId": "233541234567", "SequenceID": "483930111", "IsStarting": true, "DTMF": "4", "context": "incoming"}`))
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(got))
+
+	resume, err = svc.ResumeForRequest(got)
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Input: "4"}, resume)
+
+	// a form that is wrong in part still gives the rest
+	resume, err = svc.ResumeForRequest(post("token=sesame", "application/x-www-form-urlencoded", "dtmf=3&sequenceId=1001&recordingUrl=https://x/a%zz.wav"))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Input: "3"}, resume)
+
+	// values that aren't text, numbers or booleans are ignored
+	callID, err = svc.CallIDForRequest(post("token=sesame", "application/json", `{"sequenceId": 1e3, "dtmf": null, "action": ["playback"]}`))
+	assert.NoError(t, err)
+	assert.Equal(t, "1e3", callID)
+
+	// and is the only place the token is taken from
+	assert.EqualError(t, svc.ValidateRequestSignature(post("", "application/json", `{"token": "sesame"}`)), "invalid token")
+
+	// a body that is neither is ignored, and can still be read by others
+	garbled := post("token=sesame&action=get_digits", "text/plain", "%%%")
+	resume, err = svc.ResumeForRequest(garbled)
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{}, resume)
+
+	remaining, _ := io.ReadAll(garbled.Body)
+	assert.Equal(t, "%%%", string(remaining))
+
+	// an action that isn't one we ask for is recognized as such from a body too
+	assert.Equal(t, ivr.ActionNone, router.CallbackAction(post("token=sesame", "application/json", `{"sequenceId": "1001", "action": "dial"}`)))
 
 	// queued actions are returned one at a time as playbacks end
 	call, err := models.GetCallByUUID(ctx, rt.DB, testdb.Org1.ID, testCall.UUID)
