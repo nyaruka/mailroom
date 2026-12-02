@@ -96,11 +96,27 @@ func (t *BulkCampaignTrigger) Perform(ctx context.Context, rt *runtime.Runtime, 
 		return fmt.Errorf("error triggering campaign point #%d: %w", p.ID, err)
 	}
 
-	// store recent fires in redis for this event
-	recentSet := vkutil.NewCappedZSet(fmt.Sprintf(recentFiresKey, t.PointID), recentFiresCap, recentFiresExpire)
+	numFired := 0
+	for _, outcome := range outcomes {
+		if outcome == fireOutcomeFired {
+			numFired++
+		}
+	}
 
 	vc := rt.VK.Get()
 	defer vc.Close()
+
+	if numFired > 0 {
+		amounts := models.CampaignFiredTallies(oa.OrgID(), p.Type, numFired, dates.Now())
+
+		// the contacts have been fired for whatever happens to this task now
+		if err := rt.Tallies.Increment(context.WithoutCancel(ctx), vc, amounts); err != nil {
+			slog.Error("error incrementing campaign fired tallies", "error", err, "org_id", oa.OrgID())
+		}
+	}
+
+	// store recent fires in redis for this event
+	recentSet := vkutil.NewCappedZSet(fmt.Sprintf(recentFiresKey, t.PointID), recentFiresCap, recentFiresExpire)
 
 	numRecorded := 0
 	for _, cid := range t.ContactIDs {
