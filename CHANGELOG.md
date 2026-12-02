@@ -1,3 +1,6 @@
+## v26.3.174 (2026-12-02)
+ * Stop writing contacts_contact.is_active
+
 ## v26.3.173 (2026-12-02)
  * Stop writing webhook call logs to Postgres and keep only the DynamoDB write
  * Drop flow lookup no longer needed by webhook called handler
