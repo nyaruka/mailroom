@@ -1,3 +1,7 @@
+## v26.3.175 (2026-12-02)
+ * Stop special-casing Android messages stored as sent or delivered before segments
+ * Regenerate test database dump
+
 ## v26.3.174 (2026-12-02)
  * Stop writing contacts_contact.is_active
 
