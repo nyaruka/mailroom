@@ -25,7 +25,7 @@ func requestLogger(listener string) func(http.Handler) http.Handler {
 			}
 
 			elapsed := time.Since(start)
-			uri := fmt.Sprintf("%s://%s%s", scheme, r.Host, r.RequestURI)
+			uri := fmt.Sprintf("%s://%s%s", scheme, r.Host, RedactURI(r.RequestURI))
 			ww.Header().Set("X-Elapsed-NS", strconv.FormatInt(int64(elapsed), 10))
 
 			if r.RequestURI != "/" {

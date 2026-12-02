@@ -124,9 +124,9 @@ func (s *Server) WrapHandler(handler Handler) http.HandlerFunc {
 
 		if status == http.StatusInternalServerError {
 			if clientGone(r, err) {
-				slog.Debug("error handling request", "comp", "server", "request", r, "error", err)
+				slog.Debug("error handling request", "comp", "server", "request", LoggableRequest(r), "error", err)
 			} else {
-				slog.Error("error handling request", "comp", "server", "request", r, "error", err)
+				slog.Error("error handling request", "comp", "server", "request", LoggableRequest(r), "error", err)
 			}
 		}
 
