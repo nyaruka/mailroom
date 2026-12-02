@@ -61,7 +61,7 @@ const sqlSelectWebChatVisitor = `
 SELECT ch.org_id, c.uuid AS contact_uuid
   FROM channels_channel ch
   JOIN contacts_contacturn u ON u.channel_id = ch.id AND u.identity = 'webchat:' || $2
-  JOIN contacts_contact c ON c.id = u.contact_id AND c.is_active
+  JOIN contacts_contact c ON c.id = u.contact_id AND c.deleted_on IS NULL
  WHERE ch.uuid = $1 AND ch.channel_type = 'WCH' AND ch.is_active`
 
 func loadWebChatVisitor(ctx context.Context, db DBorTx, channelUUID assets.ChannelUUID, chatID string) (*WebChatVisitor, error) {

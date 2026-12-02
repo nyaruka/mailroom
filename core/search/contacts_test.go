@@ -236,7 +236,7 @@ func TestPruneContacts(t *testing.T) {
 	}
 
 	// release Bob in the database without deindexing him
-	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE WHERE id = $1`, testdb.Bob.ID)
+	rt.DB.MustExec(`UPDATE contacts_contact SET is_active = FALSE, deleted_on = NOW() WHERE id = $1`, testdb.Bob.ID)
 
 	// and index a doc for a contact which doesn't exist in the database at all
 	fakeUUID := core.ContactUUID("826a1421-2d51-45ca-a5a5-b26783d49e2c")

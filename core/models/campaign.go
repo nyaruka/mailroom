@@ -294,19 +294,19 @@ const sqlEligibleContactsForCreatedOn = `
     SELECT c.id AS contact_id, c.created_on AS rel_to_value
       FROM contacts_contact c
 INNER JOIN contacts_contactgroup_contacts gc ON gc.contact_id = c.id
-     WHERE gc.contactgroup_id = $1 AND c.is_active = TRUE`
+     WHERE gc.contactgroup_id = $1 AND c.deleted_on IS NULL`
 
 const sqlEligibleContactsForLastSeenOn = `
     SELECT c.id AS contact_id, c.last_seen_on AS rel_to_value
       FROM contacts_contact c
 INNER JOIN contacts_contactgroup_contacts gc ON gc.contact_id = c.id
-    WHERE gc.contactgroup_id = $1 AND c.is_active = TRUE AND c.last_seen_on IS NOT NULL`
+    WHERE gc.contactgroup_id = $1 AND c.deleted_on IS NULL AND c.last_seen_on IS NOT NULL`
 
 const sqlEligibleContactsForField = `
     SELECT c.id AS contact_id, (c.fields->$2->>'datetime')::timestamptz AS rel_to_value
       FROM contacts_contact c
 INNER JOIN contacts_contactgroup_contacts gc ON gc.contact_id = c.id
-     WHERE gc.contactgroup_id = $1 AND c.is_active = TRUE AND (c.fields->$2->>'datetime')::timestamptz IS NOT NULL`
+     WHERE gc.contactgroup_id = $1 AND c.deleted_on IS NULL AND (c.fields->$2->>'datetime')::timestamptz IS NOT NULL`
 
 func campaignPointEligibleContacts(ctx context.Context, db *sqlx.DB, groupID GroupID, field *Field) ([]*eligibleContact, error) {
 	var query string

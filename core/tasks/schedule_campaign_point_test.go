@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
+	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
@@ -26,6 +27,11 @@ func TestScheduleCampaignPoint(t *testing.T) {
 	// give Dan a value in the past
 	rt.DB.MustExec(`UPDATE contacts_contact SET fields = '{"d83aae24-4bbf-49d0-ab85-6bfd201eac6d": {"datetime": "2015-01-01T00:00:00Z"}}' WHERE id = $1`, testdb.Dan.ID)
 
+	// add a deleted contact to the group with a value in the future
+	gone := testdb.InsertContact(t, rt, testdb.Org1, "5f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", "Gone", "eng", models.ContactStatusActive)
+	testdb.DoctorsGroup.Add(rt, gone)
+	rt.DB.MustExec(`UPDATE contacts_contact SET fields = '{"d83aae24-4bbf-49d0-ab85-6bfd201eac6d": {"datetime": "2030-01-01T00:00:00Z"}}', is_active = FALSE, deleted_on = NOW() WHERE id = $1`, gone.ID)
+
 	// campaign has two events configured on the joined field
 	//  1. +5 Days (12:00) start favorites flow
 	//  2. +10 Minutes send message
@@ -41,6 +47,7 @@ func TestScheduleCampaignPoint(t *testing.T) {
 	testsuite.AssertContactFires(t, rt, testdb.Cat.ID, map[string]time.Time{
 		"C/10000:1": time.Date(2030, 8, 23, 19, 0, 0, 0, time.UTC), // 12:00 in PST with DST
 	})
+	testsuite.AssertContactFires(t, rt, gone.ID, map[string]time.Time{})
 
 	// campaign point itself is now marked as (R)EADY
 	assertdb.Query(t, rt.DB, `SELECT status FROM campaigns_campaignevent WHERE id = $1`, testdb.RemindersPoint1.ID).Returns("R")
