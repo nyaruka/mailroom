@@ -409,7 +409,7 @@ func TestClient(t *testing.T) {
 
 // TestClientRetries verifies that when the retry config retries an (idempotent) request, the retry count
 // survives the WithTraces(WithRetries(...)) composition and surfaces on the returned trace — that count is
-// what gets persisted as request_logs_httplog.num_retries.
+// what gets persisted on the airtime transfer's HTTP logs.
 func TestClientRetries(t *testing.T) {
 	ctx := context.Background()
 

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -35,23 +34,7 @@ func handleWebhookCalled(ctx context.Context, rt *runtime.Runtime, oa *models.Or
 		scene.AttachPreCommitHook(hooks.UnsubscribeResthook, unsub)
 	}
 
-	flow, err := oa.FlowByUUID(e.Step().Flow.UUID)
-	if err != nil {
-		return fmt.Errorf("unable to load flow with uuid: %s: %w", e.Step().Flow.UUID, err)
-	}
-
-	// create an HTTP log
-	httpLog := models.NewWebhookCalledLog(
-		oa.OrgID(),
-		flow.(*models.Flow).ID(),
-		event.URL, event.StatusCode, event.Request, event.Response,
-		event.Status != core.CallStatusSuccess,
-		time.Millisecond*time.Duration(event.ElapsedMS),
-		event.Retries,
-		event.CreatedOn(),
-	)
-	scene.AttachPreCommitHook(hooks.InsertHTTPLogs, httpLog)
-	scene.AttachPostCommitHook(hooks.QueueWebhookLogs, models.NewWebhookLog(oa.Org(), flow.UUID(), event))
+	scene.AttachPostCommitHook(hooks.QueueWebhookLogs, models.NewWebhookLog(oa.Org(), e.Step().Flow.UUID, event))
 
 	rt.Stats.RecordWebhookCall(time.Duration(event.ElapsedMS) * time.Millisecond)
 
