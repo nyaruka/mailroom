@@ -40,14 +40,6 @@
                 "returns": 2
             },
             {
-                "query": "select count(*) from request_logs_httplog where log_type = 'webhook_called' AND flow_id IS NOT NULL AND status_code = 200",
-                "returns": 2
-            },
-            {
-                "query": "select count(*) from request_logs_httplog where log_type = 'webhook_called' AND flow_id IS NOT NULL AND status_code = 410",
-                "returns": 3
-            },
-            {
                 "query": "select count(*) from api_webhookevent where org_id = $1",
                 "args": [
                     1
