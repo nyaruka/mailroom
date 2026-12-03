@@ -94,7 +94,7 @@ func ResolveRecipients(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 			matches = append(matches, c.ID())
 			createdIDs = append(createdIDs, c.ID())
 		}
-		return matches, createdIDs, nil
+		return applyLimit(matches, limit), createdIDs, nil
 	}
 
 	if len(includeContacts) > 0 || len(includeGroups) > 0 || recipients.Query != "" {
@@ -137,5 +137,14 @@ func ResolveRecipients(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		}
 	}
 
-	return matches, createdIDs, nil
+	return applyLimit(matches, limit), createdIDs, nil
+}
+
+// applyLimit caps the resolved contacts at limit, which the search itself can't do alone because explicit and created
+// contacts may not go through it. A limit of -1 means no limit.
+func applyLimit(ids []models.ContactID, limit int) []models.ContactID {
+	if limit >= 0 && len(ids) > limit {
+		return ids[:limit]
+	}
+	return ids
 }

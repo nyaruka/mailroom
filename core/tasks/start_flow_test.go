@@ -281,7 +281,7 @@ func TestStartFlowTaskExcludesOpenTickets(t *testing.T) {
 
 	testdb.InsertOpenTicket(t, rt, "01992f54-5ab6-717a-a39e-e8ca91fb7262", testdb.Org1, testdb.Bob, testdb.DefaultTopic, time.Now(), nil)
 
-	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeFlowAction, testdb.SingleMessage.ID).
+	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.SingleMessage.ID).
 		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
 
 	err := tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
@@ -291,7 +291,7 @@ func TestStartFlowTaskExcludesOpenTickets(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT contact_id FROM flows_flowrun WHERE flow_id = $1`, testdb.SingleMessage.ID).Returns(int64(testdb.Ann.ID))
 
 	// background flows don't interrupt so contacts with open tickets aren't excluded
-	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeFlowAction, testdb.BackgroundFlow.ID).
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.BackgroundFlow.ID).
 		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
 
 	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
@@ -299,6 +299,43 @@ func TestStartFlowTaskExcludesOpenTickets(t *testing.T) {
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.BackgroundFlow.ID).Returns(2)
+}
+
+func TestStartFlowTaskFlowActionLimit(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testsuite.IndexContacts(t, rt)
+
+	// flow action starts only start a single contact, e.g. from a group
+	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeFlowAction, testdb.BackgroundFlow.ID).
+		WithGroupIDs([]models.GroupID{testdb.DoctorsGroup.ID})
+
+	err := tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
+	assert.NoError(t, err)
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.BackgroundFlow.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun r JOIN contacts_contactgroup_contacts g ON g.contact_id = r.contact_id WHERE r.flow_id = $1 AND g.contactgroup_id = $2`, testdb.BackgroundFlow.ID, testdb.DoctorsGroup.ID).Returns(1)
+
+	// as do explicit contacts
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeFlowAction, testdb.SingleMessage.ID).
+		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
+
+	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
+	assert.NoError(t, err)
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.SingleMessage.ID).Returns(1)
+
+	// whereas other start types aren't limited
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.Favorites.ID).
+		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
+
+	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
+	assert.NoError(t, err)
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.Favorites.ID).Returns(2)
 }
 
 func TestStartFlowTaskNonPersistedStart(t *testing.T) {
