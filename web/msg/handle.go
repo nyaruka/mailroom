@@ -64,8 +64,6 @@ func handleHandle(ctx context.Context, rt *runtime.Runtime, r *handleRequest) (a
 
 		urn, _ := cu.Encode(oa)
 
-		receivedOn := m.CreatedOn()
-
 		err = tasks.QueueContact(ctx, rt, m.OrgID(), m.ContactID(), &ctasks.MsgReceived{
 			ChannelID:     m.ChannelID(),
 			MsgUUID:       m.UUID(),
@@ -76,7 +74,6 @@ func handleHandle(ctx context.Context, rt *runtime.Runtime, r *handleRequest) (a
 			Attachments:   attachments,
 			NewContact:    false,
 			InboxOnly:     r.InboxOnly,
-			ReceivedOn:    &receivedOn,
 		})
 		if err != nil {
 			return nil, 0, fmt.Errorf("error queueing handle task: %w", err)
