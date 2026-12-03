@@ -39,6 +39,10 @@ func (t *StartFlow) Timeout() time.Duration {
 	return time.Minute * 60
 }
 
+// flowActionStartLimit is the max contacts a start_session action can start, which is high enough for actions that name
+// several recipients, such as staff to alert
+const flowActionStartLimit = 100
+
 func (t *StartFlow) WithAssets() models.Refresh {
 	return models.RefreshNone
 }
@@ -83,11 +87,11 @@ func createFlowStartBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 	} else {
 		// otherwise resolve recipients across contacts, groups, urns etc
 
-		// start_session flow actions only start a single contact, otherwise every contact passing through the action
-		// could start a whole group or query match
+		// start_session flow actions are capped, otherwise every contact passing through the action could start a whole
+		// group or query match
 		limit := -1
 		if start.StartType == models.StartTypeFlowAction {
-			limit = 1
+			limit = flowActionStartLimit
 		}
 
 		// created contacts don't need explicit indexing here because starting them in a flow will index them, and
