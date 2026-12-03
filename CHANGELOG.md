@@ -1,3 +1,7 @@
+## v26.3.176 (2026-12-03)
+ * Add inbox_only option to msg/handle to handle messages without flows
+ * Limit flow starts from start_session actions to a single contact
+
 ## v26.3.175 (2026-12-02)
  * Stop special-casing Android messages stored as sent or delivered before segments
  * Regenerate test database dump
