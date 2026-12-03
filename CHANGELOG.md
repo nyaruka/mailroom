@@ -1,3 +1,7 @@
+## v26.3.177 (2026-12-03)
+ * Cap flow starts from start_session actions at 100 contacts, keeping queries at 1
+ * Update test database dump for native contact uuid column
+
 ## v26.3.176 (2026-12-03)
  * Add inbox_only option to msg/handle to handle messages without flows
  * Limit flow starts from start_session actions to a single contact
