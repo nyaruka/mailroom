@@ -40,6 +40,7 @@ type MsgReceived struct {
 	NewContact     bool             `json:"new_contact"` // deprecated alias of contact_created
 	ContactCreated bool             `json:"contact_created,omitempty"`
 	NewURN         *NewURNSpec      `json:"new_urn,omitempty"`
+	InboxOnly      bool             `json:"inbox_only,omitempty"` // handle without triggering or resuming flows
 }
 
 func (t *MsgReceived) Type() string {
@@ -162,8 +163,9 @@ func (t *MsgReceived) perform(ctx context.Context, rt *runtime.Runtime, oa *mode
 }
 
 func (t *MsgReceived) handleMsgEvent(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channel *models.Channel, scene *runner.Scene, msgEvent *events.MsgReceived) error {
-	// if contact is blocked, or channel no longer exists or is disabled, no sessions
-	if scene.Contact.Status() == core.ContactStatusBlocked || channel == nil {
+	// if contact is blocked, or channel no longer exists or is disabled, or we've been asked to leave the message in
+	// the inbox, no sessions
+	if scene.Contact.Status() == core.ContactStatusBlocked || channel == nil || t.InboxOnly {
 		return nil
 	}
 

@@ -18,15 +18,18 @@ func init() {
 }
 
 // Queues the given incoming messages for handling. This is only used for recovering from failures where we might need
-// to manually retry handling of a message.
+// to manually retry handling of a message. With inbox_only, messages are handled without triggering or resuming flows,
+// for when they're too old to act on and contacts may have moved on since.
 //
 //	{
 //	  "org_id": 1,
-//	  "msg_uuids": ["0199bada-2b39-7cac-9714-827df9ec6b91", "0199bb09-f0e9-7489-a58e-69304a7941a0"]
+//	  "msg_uuids": ["0199bada-2b39-7cac-9714-827df9ec6b91", "0199bb09-f0e9-7489-a58e-69304a7941a0"],
+//	  "inbox_only": true
 //	}
 type handleRequest struct {
-	OrgID    models.OrgID       `json:"org_id"  validate:"required"`
-	MsgUUIDs []events.EventUUID `json:"msg_uuids" validate:"required"`
+	OrgID     models.OrgID       `json:"org_id"  validate:"required"`
+	MsgUUIDs  []events.EventUUID `json:"msg_uuids" validate:"required"`
+	InboxOnly bool               `json:"inbox_only"`
 }
 
 // handles a request to resend the given messages
@@ -70,6 +73,7 @@ func handleHandle(ctx context.Context, rt *runtime.Runtime, r *handleRequest) (a
 			Text:          m.Text(),
 			Attachments:   attachments,
 			NewContact:    false,
+			InboxOnly:     r.InboxOnly,
 		})
 		if err != nil {
 			return nil, 0, fmt.Errorf("error queueing handle task: %w", err)
