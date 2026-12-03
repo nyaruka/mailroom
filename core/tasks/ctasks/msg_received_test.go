@@ -79,6 +79,7 @@ func TestMsgReceivedTask(t *testing.T) {
 		channel             *testdb.Channel
 		contact             *testdb.Contact
 		text                string
+		inboxOnly           bool
 		expectedArchived    bool
 		expectedReplyText   string
 		expectedReplyStatus models.MsgStatus
@@ -311,15 +312,39 @@ func TestMsgReceivedTask(t *testing.T) {
 			expectedReplyStatus: models.MsgStatusQueued,
 			expectedFlow:        testdb.Favorites,
 		},
+		{ // 26: keyword trigger match but handled as inbox only
+			org:       testdb.Org1,
+			channel:   testdb.TwilioChannel,
+			contact:   testdb.Bob,
+			text:      "start",
+			inboxOnly: true,
+		},
+		{ // 27: contact waiting in a flow but handled as inbox only
+			org:       testdb.Org2,
+			channel:   testdb.Org2Channel,
+			contact:   testdb.Org2Contact,
+			text:      "green",
+			inboxOnly: true,
+		},
+		{ // 28: and their flow is still waiting
+			org:                 testdb.Org2,
+			channel:             testdb.Org2Channel,
+			contact:             testdb.Org2Contact,
+			text:                "green",
+			expectedReplyText:   "Good choice, I like Green too! What is your favorite beer?",
+			expectedReplyStatus: models.MsgStatusQueued,
+			expectedFlow:        testdb.Org2Favorites,
+		},
 	}
 
-	makeMsgTask := func(channel *testdb.Channel, contact *testdb.Contact, text string) ctasks.Task {
+	makeMsgTask := func(channel *testdb.Channel, contact *testdb.Contact, text string, inboxOnly bool) ctasks.Task {
 		return &ctasks.MsgReceived{
 			ChannelID: channel.ID,
 			MsgUUID:   dbMsg.UUID,
 			URN:       contact.URN,
 			URNID:     contact.URNID,
 			Text:      text,
+			InboxOnly: inboxOnly,
 		}
 	}
 
@@ -339,7 +364,7 @@ func TestMsgReceivedTask(t *testing.T) {
 			tc.preHook()
 		}
 
-		err := tasks.QueueContact(ctx, rt, tc.org.ID, tc.contact.ID, makeMsgTask(tc.channel, tc.contact, tc.text))
+		err := tasks.QueueContact(ctx, rt, tc.org.ID, tc.contact.ID, makeMsgTask(tc.channel, tc.contact, tc.text, tc.inboxOnly))
 		assert.NoError(t, err, "%d: error adding task", i)
 
 		task, err := rt.Queues.Realtime.Pop(ctx, vc)
@@ -415,7 +440,7 @@ func TestMsgReceivedTask(t *testing.T) {
 
 	for _, prefix := range []string{"msgsin:hour:", "msgsin:date:"} {
 		assertdb.Query(t, rt.DB, `SELECT flow_id, SUM(count)::int FROM flows_flowtally WHERE scope LIKE $1 GROUP BY flow_id`, prefix+"%").
-			Map(map[string]any{"10000": 9, "20000": 6, "20001": 3}, "%s tallies mismatch", prefix)
+			Map(map[string]any{"10000": 9, "20000": 7, "20001": 3}, "%s tallies mismatch", prefix)
 	}
 
 	rt.DB.MustExec(`UPDATE orgs_org SET features = '{}' WHERE id = $1`, testdb.Org1.ID)
@@ -423,7 +448,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	// check messages queued to courier
 	testsuite.AssertCourierQueues(t, rt, map[string][]int{
 		fmt.Sprintf("{msgs}:q:%s/1", testdb.TwilioChannel.UUID): {1, 1, 1, 1, 1, 1, 1, 1},
-		fmt.Sprintf("{msgs}:q:%s/1", testdb.Org2Channel.UUID):   {1, 1, 1, 1, 1, 1, 1, 1, 1},
+		fmt.Sprintf("{msgs}:q:%s/1", testdb.Org2Channel.UUID):   {1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
 	})
 
 	// Fred's sessions should not have a timeout because courier will set them
@@ -431,7 +456,7 @@ func TestMsgReceivedTask(t *testing.T) {
 
 	// force an error by marking our run for fred as complete (our session is still active so this will blow up)
 	rt.DB.MustExec(`UPDATE flows_flowrun SET status = 'C', exited_on = NOW() WHERE contact_id = $1`, testdb.Org2Contact.ID)
-	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "red"))
+	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "red", false))
 
 	// should get requeued three times automatically
 	for i := 0; i < 3; i++ {
@@ -451,7 +476,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	models.FlushCache()
 
 	// try to resume now
-	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "red"))
+	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "red", false))
 	task, _ = rt.Queues.Realtime.Pop(ctx, vc)
 	assert.NotNil(t, task)
 	err = tasks.Perform(ctx, rt, task)
@@ -465,7 +490,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) from flows_flowsession where contact_uuid = $1 and status = 'F'`, testdb.Org2Contact.UUID).Returns(2)
 
 	// trigger should also not start a new session
-	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "start"))
+	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "start", false))
 	task, _ = rt.Queues.Realtime.Pop(ctx, vc)
 	err = tasks.Perform(ctx, rt, task)
 	assert.NoError(t, err)
@@ -476,7 +501,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	testdb.InsertOpenTicket(t, rt, "01992f54-5ab6-7a1c-9b5e-3d6f0e1c2b4a", testdb.Org2, testdb.Org2Contact, testdb.Org2DefaultTopic, time.Now(), nil)
 	models.FlushCache()
 
-	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "blargh"))
+	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "blargh", false))
 	task, _ = rt.Queues.Realtime.Pop(ctx, vc)
 	err = tasks.Perform(ctx, rt, task)
 	assert.NoError(t, err)
@@ -487,7 +512,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	rt.DB.MustExec(`UPDATE orgs_org SET features = '{"ticket_triggers"}' WHERE id = $1`, testdb.Org2.ID)
 	models.FlushCache()
 
-	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "blargh"))
+	tasks.QueueContact(ctx, rt, testdb.Org2.ID, testdb.Org2Contact.ID, makeMsgTask(testdb.Org2Channel, testdb.Org2Contact, "blargh", false))
 	task, _ = rt.Queues.Realtime.Pop(ctx, vc)
 	err = tasks.Perform(ctx, rt, task)
 	assert.NoError(t, err)
