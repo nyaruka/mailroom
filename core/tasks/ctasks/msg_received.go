@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/svclogs"
@@ -40,7 +41,8 @@ type MsgReceived struct {
 	NewContact     bool             `json:"new_contact"` // deprecated alias of contact_created
 	ContactCreated bool             `json:"contact_created,omitempty"`
 	NewURN         *NewURNSpec      `json:"new_urn,omitempty"`
-	InboxOnly      bool             `json:"inbox_only,omitempty"` // handle without triggering or resuming flows
+	InboxOnly      bool             `json:"inbox_only,omitempty"`  // handle without triggering or resuming flows
+	ReceivedOn     *time.Time       `json:"received_on,omitempty"` // set when handling is retried, so last_seen_on isn't stamped with the retry time
 }
 
 func (t *MsgReceived) Type() string {
@@ -151,7 +153,11 @@ func (t *MsgReceived) perform(ctx context.Context, rt *runtime.Runtime, oa *mode
 	}
 
 	// update last_seen_on last so that during flow execution it's the previous value which is more useful than now
-	if err := scene.ApplyModifier(ctx, rt, oa, modifiers.NewSeen(dates.Now()), models.NilUserID, ""); err != nil {
+	seenOn := dates.Now()
+	if t.ReceivedOn != nil {
+		seenOn = *t.ReceivedOn
+	}
+	if err := scene.ApplyModifier(ctx, rt, oa, modifiers.NewSeen(seenOn), models.NilUserID, ""); err != nil {
 		return fmt.Errorf("error applying last seen modifier: %w", err)
 	}
 

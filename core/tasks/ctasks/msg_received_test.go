@@ -798,3 +798,45 @@ func getLastSeenOn(t *testing.T, rt *runtime.Runtime, c *testdb.Contact) *time.T
 	require.NoError(t, err)
 	return lastSeenOn
 }
+
+func TestMsgReceivedTaskReceivedOn(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	dbMsg := testdb.InsertIncomingMsg(t, rt, testdb.Org1, "0199bad8-f98d-75a3-b641-2718a25ac3f5", testdb.TwilioChannel, testdb.Ann, "", models.MsgStatusPending, "")
+
+	handle := func(receivedOn time.Time) {
+		rt.DB.MustExec(`UPDATE msgs_msg SET status = 'P', folder = 'P' WHERE id = $1`, dbMsg.ID)
+
+		err := tasks.QueueContact(ctx, rt, testdb.Org1.ID, testdb.Ann.ID, &ctasks.MsgReceived{
+			ChannelID:  testdb.TwilioChannel.ID,
+			MsgUUID:    dbMsg.UUID,
+			URN:        testdb.Ann.URN,
+			URNID:      testdb.Ann.URNID,
+			Text:       "hello",
+			InboxOnly:  true,
+			ReceivedOn: &receivedOn,
+		})
+		require.NoError(t, err)
+
+		task, err := rt.Queues.Realtime.Pop(ctx, vc)
+		require.NoError(t, err)
+		require.NoError(t, tasks.Perform(ctx, rt, task))
+		require.NoError(t, rt.Queues.Realtime.Done(ctx, vc, task))
+	}
+
+	t1 := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+	// last_seen_on is set to when the message was received rather than now
+	rt.DB.MustExec(`UPDATE contacts_contact SET last_seen_on = NULL WHERE id = $1`, testdb.Ann.ID)
+	models.FlushCache()
+	handle(t2)
+	assert.Equal(t, t2, getLastSeenOn(t, rt, testdb.Ann).UTC())
+
+	// but never moved backwards by an older message
+	models.FlushCache()
+	handle(t1)
+	assert.Equal(t, t2, getLastSeenOn(t, rt, testdb.Ann).UTC())
+}
