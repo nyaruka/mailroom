@@ -43,7 +43,7 @@ func TestResponseForSprint(t *testing.T) {
 	resumeURL := "http://temba.io/resume?session=1"
 
 	// deactivate our twilio channel
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.TwilioChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.TwilioChannel.ID)
 
 	// update callback domain and roles for channel
 	rt.DB.MustExec(`UPDATE channels_channel SET config = config || '{"callback_domain": "localhost:8190"}'::jsonb, role='SRCA' WHERE id = $1`, testdb.VonageChannel.ID)

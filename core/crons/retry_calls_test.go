@@ -70,7 +70,7 @@ func TestRetryCalls(t *testing.T) {
 
 	// back to retry and make the channel inactive
 	rt.DB.MustExec(`UPDATE ivr_call SET status = 'E', next_attempt = NOW() WHERE external_id = 'call1';`)
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.TwilioChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.TwilioChannel.ID)
 
 	models.FlushCache()
 	_, err = cron.Run(ctx, rt)

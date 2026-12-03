@@ -397,7 +397,7 @@ SELECT ROW_TO_JSON(o) FROM (SELECT
 	COALESCE(
 		(
 			SELECT country FROM channels_channel c
-			WHERE c.org_id = o.id AND c.is_active = TRUE AND c.country IS NOT NULL
+			WHERE c.org_id = o.id AND c.deleted_on IS NULL AND c.country IS NOT NULL
 			GROUP BY c.country ORDER BY count(c.country) desc, country LIMIT 1
 	    ), ''
 	) AS default_country

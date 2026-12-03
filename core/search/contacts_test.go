@@ -137,7 +137,7 @@ func TestIndexContactsCurrentFlow(t *testing.T) {
 	oa := testdb.Org1.Load(t, rt)
 
 	rt.DB.MustExec(`UPDATE flows_flow SET is_archived = TRUE WHERE id = $1`, testdb.PickANumber.ID)
-	rt.DB.MustExec(`UPDATE flows_flow SET is_active = FALSE WHERE id = $1`, testdb.SingleMessage.ID)
+	rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NOW() WHERE id = $1`, testdb.SingleMessage.ID)
 
 	mcs, err := models.LoadContacts(ctx, rt.DB, oa, []models.ContactID{testdb.Ann.ID, testdb.Bob.ID, testdb.Cat.ID, testdb.Dan.ID})
 	require.NoError(t, err)

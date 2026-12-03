@@ -101,7 +101,7 @@ func TestChannels(t *testing.T) {
 func TestGetChannelByID(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
-	defer rt.DB.MustExec(`UPDATE channels_channel SET is_active = TRUE WHERE id = $1`, testdb.VonageChannel.ID)
+	defer rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NULL WHERE id = $1`, testdb.VonageChannel.ID)
 
 	rt.DB.MustExec(`UPDATE channels_channel SET tps = 25 WHERE id = $1`, testdb.TwilioChannel.ID)
 
@@ -112,7 +112,7 @@ func TestGetChannelByID(t *testing.T) {
 	assert.Equal(t, 25, ch.TPS())
 
 	// test when channel is deleted
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.VonageChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.VonageChannel.ID)
 
 	ch, err = models.GetChannelByID(ctx, rt.DB.DB, testdb.VonageChannel.ID)
 	assert.NoError(t, err)
@@ -173,7 +173,7 @@ func TestGetAndroidChannel(t *testing.T) {
 	assert.Equal(t, "7.0", ch.OS)
 
 	// released channels are still returned, because their relayer needs telling to stop
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.AndroidChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.AndroidChannel.ID)
 	ch, err = models.GetAndroidChannel(ctx, rt.DB, testdb.AndroidChannel.ID)
 	assert.NoError(t, err)
 	assert.False(t, ch.IsActive)
@@ -232,7 +232,7 @@ func TestReleaseAndroidChannel(t *testing.T) {
 
 	assert.NoError(t, models.ReleaseAndroidChannel(ctx, rt.DB, ch))
 
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND is_active = FALSE`, testdb.AndroidChannel.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND NOT is_active AND deleted_on IS NOT NULL`, testdb.AndroidChannel.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_active = FALSE AND is_archived = TRUE`, testdb.AndroidChannel.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM notifications_incident WHERE channel_id = $1 AND ended_on IS NULL`, testdb.AndroidChannel.ID).Returns(0)
 

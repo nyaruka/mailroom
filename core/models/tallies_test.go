@@ -263,7 +263,7 @@ func TestTallyStore(t *testing.T) {
 
 	// a flow tally decremented to zero is deleted, and nothing is written for a flow which isn't active or doesn't
 	// exist, or an owner id beyond the range of the table's key, but the rest of the batch is
-	rt.DB.MustExec(`UPDATE flows_flow SET is_active = FALSE WHERE id = $1`, flow2)
+	rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NOW() WHERE id = $1`, flow2)
 
 	write(14, map[string]int64{
 		flowField(flow1, "segment:a:b"):              -3,
@@ -288,7 +288,7 @@ func TestTallyStore(t *testing.T) {
 	assertChannelTallies := func(expected map[string]any) {
 		assertdb.Query(t, rt.DB, `SELECT channel_id || '|' || scope || '|' || coalesce(expires_on::text, ''), count FROM channels_channeltally`).Map(expected)
 	}
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, ch2)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, ch2)
 
 	write(15, map[string]int64{
 		chField(ch1, "text:in@2025-05-04"):    3,

@@ -263,7 +263,7 @@ func TestVonageIVR(t *testing.T) {
 	defer vc.Close()
 
 	// deactivate our twilio channel
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.TwilioChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.TwilioChannel.ID)
 
 	// update callback domain and role
 	rt.DB.MustExec(`UPDATE channels_channel SET config = config || '{"callback_domain": "localhost:8190"}'::jsonb, role='SRCA' WHERE id = $1`, testdb.VonageChannel.ID)
@@ -330,7 +330,7 @@ func TestMNotifyIVR(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	// deactivate our twilio channel and add an mNotify channel
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.TwilioChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.TwilioChannel.ID)
 
 	channel := testdb.InsertChannel(t, rt, testdb.Org1, "MN", "mNotify", "+16055550000", []string{"tel"}, "CA", map[string]any{
 		"api_key":         "key123",

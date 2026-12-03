@@ -567,7 +567,7 @@ FROM
 INNER JOIN 
 	channels_channel c ON c.id = m.channel_id
 WHERE
-	m.direction = 'O' AND m.status IN ('I', 'E') AND m.next_attempt <= NOW() AND c.is_active = TRUE
+	m.direction = 'O' AND m.status IN ('I', 'E') AND m.next_attempt <= NOW() AND c.deleted_on IS NULL
 ORDER BY
     m.next_attempt ASC, m.created_on ASC
 LIMIT 5000`

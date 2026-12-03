@@ -134,7 +134,7 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'I'`, testdb.Dan.UUID).Returns(1)
 
 	// test task when flow has been deleted
-	rt.DB.MustExec(`UPDATE flows_flow SET is_active = FALSE WHERE id = $1`, testdb.PickANumber.ID)
+	rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NOW() WHERE id = $1`, testdb.PickANumber.ID)
 	models.FlushCache()
 	oa = testdb.Org1.Load(t, rt)
 

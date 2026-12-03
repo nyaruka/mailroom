@@ -23,7 +23,7 @@ const groupCountsSQL = `
          SELECT g.id, g.name, g.uuid, g.is_system, COALESCE(SUM(c.count), 0) AS count 
            FROM contacts_contactgroup g 
 LEFT OUTER JOIN contacts_contactgroupcount c ON c.group_id = g.id 
-          WHERE g.org_id = $1 AND g.is_active = TRUE 
+          WHERE g.org_id = $1 AND g.deleted_on IS NULL 
        GROUP BY g.id;`
 
 type groupCountRow struct {
@@ -96,7 +96,7 @@ func calculateGroupCounts(ctx context.Context, rt *runtime.Runtime, org *models.
 const channelsSQL = `
 SELECT uuid, name, role, channel_type
   FROM channels_channel
- WHERE org_id = $1 AND is_active = TRUE;`
+ WHERE org_id = $1 AND deleted_on IS NULL;`
 
 type channelRow struct {
 	UUID        assets.ChannelUUID

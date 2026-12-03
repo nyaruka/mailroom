@@ -151,7 +151,7 @@ const sqlSelectAndroidChannelsToSync = `
 SELECT ROW_TO_JSON(r) FROM (
     SELECT c.id, c.uuid, c.org_id, c.channel_type, c.name, c.address, c.tps, c.config
       FROM channels_channel c
-     WHERE c.channel_type = 'A' AND c.last_seen >= $1 AND c.last_seen <  NOW() - INTERVAL '15 minutes' AND c.is_active = TRUE AND c.is_enabled = TRUE
+     WHERE c.channel_type = 'A' AND c.last_seen >= $1 AND c.last_seen <  NOW() - INTERVAL '15 minutes' AND c.deleted_on IS NULL AND c.is_enabled = TRUE
        AND NOT EXISTS (SELECT 1 FROM orgs_org o WHERE o.id = c.org_id AND o.status = 'S')
   ORDER BY c.last_seen DESC, c.id DESC
 ) r;`
@@ -175,7 +175,7 @@ type AndroidChannel struct {
 
 const sqlSelectAndroidChannel = `
 SELECT ROW_TO_JSON(r) FROM (
-    SELECT c.id, c.uuid, c.org_id, c.is_active, c.secret, c.claim_code, c.config, c.last_seen, c.device, c.os
+    SELECT c.id, c.uuid, c.org_id, c.deleted_on IS NULL AS is_active, c.secret, c.claim_code, c.config, c.last_seen, c.device, c.os
       FROM channels_channel c
      WHERE c.id = $1 AND c.channel_type = 'A' AND NOT EXISTS (SELECT 1 FROM orgs_org o WHERE o.id = c.org_id AND o.status = 'S')
 ) r;`
@@ -241,7 +241,7 @@ func ReleaseAndroidChannel(ctx context.Context, db *sqlx.DB, ch *AndroidChannel)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE channels_channel SET is_active = FALSE, modified_on = NOW() WHERE id = $1`, ch.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE channels_channel SET is_active = FALSE, deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, ch.ID); err != nil {
 		return fmt.Errorf("error deactivating channel: %w", err)
 	}
 
@@ -292,14 +292,14 @@ SELECT ROW_TO_JSON(r) FROM (SELECT
       jsonb_extract_path(c.config, 'allow_international') AS allow_international,
       jsonb_extract_path(c.config, 'machine_detection') AS machine_detection
     FROM channels_channel c
-   WHERE c.org_id = $1 AND c.is_active = TRUE AND c.is_enabled = TRUE
+   WHERE c.org_id = $1 AND c.deleted_on IS NULL AND c.is_enabled = TRUE
 ORDER BY c.created_on ASC
 ) r;`
 
 // OrgIDForChannelUUID returns the org id for the passed in channel UUID if any
 func OrgIDForChannelUUID(ctx context.Context, db DBorTx, channelUUID assets.ChannelUUID) (OrgID, error) {
 	var orgID OrgID
-	err := db.GetContext(ctx, &orgID, `SELECT org_id FROM channels_channel WHERE uuid = $1 AND is_active = TRUE`, channelUUID)
+	err := db.GetContext(ctx, &orgID, `SELECT org_id FROM channels_channel WHERE uuid = $1 AND deleted_on IS NULL`, channelUUID)
 	if err != nil {
 		return NilOrgID, fmt.Errorf("no channel found with uuid: %s: %w", channelUUID, err)
 	}
