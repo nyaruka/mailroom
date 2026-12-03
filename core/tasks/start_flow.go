@@ -83,9 +83,10 @@ func createFlowStartBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 	} else {
 		// otherwise resolve recipients across contacts, groups, urns etc
 
-		// queries in start_session flow actions only match a single contact
+		// start_session flow actions only start a single contact, otherwise every contact passing through the action
+		// could start a whole group or query match
 		limit := -1
-		if string(start.Query) != "" && start.StartType == models.StartTypeFlowAction {
+		if start.StartType == models.StartTypeFlowAction {
 			limit = 1
 		}
 

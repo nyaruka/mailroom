@@ -110,6 +110,13 @@ func TestResolveRecipients(t *testing.T) {
 			limit:       -1,
 			expectedIDs: []models.ContactID{30002},
 		},
+		{ // 10 limit applies to explicit contacts too
+			recipients: &search.Recipients{
+				ContactIDs: []models.ContactID{testdb.Bob.ID, testdb.Dan.ID},
+			},
+			limit:       1,
+			expectedIDs: []models.ContactID{testdb.Bob.ID},
+		},
 	}
 
 	for i, tc := range tcs {
