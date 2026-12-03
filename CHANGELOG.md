@@ -1,3 +1,6 @@
+## v26.3.178 (2026-12-03)
+ * Read deleted_on for channels, groups and flows and write it on Android channel release
+
 ## v26.3.177 (2026-12-03)
  * Cap flow starts from start_session actions at 100 contacts, keeping queries at 1
  * Update test database dump for native contact uuid column
