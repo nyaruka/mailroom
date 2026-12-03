@@ -1,3 +1,6 @@
+## v26.3.179 (2026-12-03)
+ * Update to goflow v0.304.3
+
 ## v26.3.178 (2026-12-03)
  * Read deleted_on for channels, groups and flows and write it on Android channel release
 
