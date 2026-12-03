@@ -94,12 +94,12 @@ func TestRelayerSyncAuth(t *testing.T) {
 	test.AssertEqualJSON(t, []byte(`{"cmds":[{"cmd":"rel","relayer_id":123456}]}`), jsonx.MustMarshal(resp), "unexpected response for unknown channel")
 
 	// as does one that's been released
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.TwilioChannel.ID)
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = FALSE WHERE id = $1`, testdb.AndroidChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.TwilioChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NOW() WHERE id = $1`, testdb.AndroidChannel.ID)
 	status, resp = relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, fcm, nil)
 	assert.Equal(t, 200, status)
 	assert.Equal(t, "rel", resp["cmds"].([]any)[0].(map[string]any)["cmd"])
-	rt.DB.MustExec(`UPDATE channels_channel SET is_active = TRUE WHERE id = $1`, testdb.AndroidChannel.ID)
+	rt.DB.MustExec(`UPDATE channels_channel SET deleted_on = NULL WHERE id = $1`, testdb.AndroidChannel.ID)
 
 	// a signature over a different body is rejected
 	status, resp = relayerSync(t, rt, testdb.AndroidChannel.ID, "wrong-secret", fcm, nil)
@@ -361,7 +361,7 @@ func TestRelayerSyncClaimAndReset(t *testing.T) {
 	assert.Equal(t, 200, status)
 	test.AssertEqualJSON(t, []byte(`{"cmds":[{"cmd":"ack","p_id":9}]}`), jsonx.MustMarshal(resp), "unexpected reset response")
 
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND is_active = FALSE`, testdb.AndroidChannel.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND NOT is_active AND deleted_on IS NOT NULL`, testdb.AndroidChannel.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_active = TRUE`, testdb.AndroidChannel.ID).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_archived = TRUE`, testdb.AndroidChannel.ID).Returns(1)
 

@@ -180,14 +180,14 @@ SELECT ROW_TO_JSON(r) FROM (
 	%s
 ) r;`
 
-var sqlSelectFlowByUUID = fmt.Sprintf(baseSqlSelectFlow, `WHERE org_id = $1 AND uuid = $2 AND is_active = TRUE AND is_archived = FALSE`)
+var sqlSelectFlowByUUID = fmt.Sprintf(baseSqlSelectFlow, `WHERE org_id = $1 AND uuid = $2 AND deleted_on IS NULL AND is_archived = FALSE`)
 var sqlSelectFlowByName = fmt.Sprintf(baseSqlSelectFlow,
 	`WHERE 
-	    org_id = $1 AND LOWER(name) = LOWER($2) AND is_active = TRUE AND is_archived = FALSE 
+	    org_id = $1 AND LOWER(name) = LOWER($2) AND deleted_on IS NULL AND is_archived = FALSE 
 	ORDER BY 
 	    saved_on DESC LIMIT 1`,
 )
-var sqlSelectFlowByID = fmt.Sprintf(baseSqlSelectFlow, `WHERE org_id = $1 AND id = $2 AND is_active = TRUE AND is_archived = FALSE`)
+var sqlSelectFlowByID = fmt.Sprintf(baseSqlSelectFlow, `WHERE org_id = $1 AND id = $2 AND deleted_on IS NULL AND is_archived = FALSE`)
 
 func (i *FlowID) Scan(value any) error         { return null.ScanInt(value, i) }
 func (i FlowID) Value() (driver.Value, error)  { return null.IntValue(i) }

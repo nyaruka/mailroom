@@ -336,7 +336,7 @@ func createTestFlow(t *testing.T, uuid assets.FlowUUID, actions ContactActionMap
 // disableOpenTicketsGroup deactivates the smart group of contacts with open tickets, so that its membership changes
 // don't reindex contacts when their tickets change
 func disableOpenTicketsGroup(t *testing.T, rt *runtime.Runtime) *models.OrgAssets {
-	rt.DB.MustExec(`UPDATE contacts_contactgroup SET is_active = FALSE WHERE id = $1`, testdb.OpenTicketsGroup.ID)
+	rt.DB.MustExec(`UPDATE contacts_contactgroup SET deleted_on = NOW() WHERE id = $1`, testdb.OpenTicketsGroup.ID)
 	models.FlushCache()
 
 	oa, err := models.GetOrgAssets(t.Context(), rt, testdb.Org1.ID)

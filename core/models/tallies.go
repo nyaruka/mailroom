@@ -244,8 +244,8 @@ var tallyTables = []struct {
 	table *tallyTable
 }{
 	{tallyOwnerOrg, newTallyTable("orgs_orgtally", "org_id", "orgs_org", "o.deleted_on IS NULL")},
-	{tallyOwnerFlow, newTallyTable("flows_flowtally", "flow_id", "flows_flow", "o.is_active")},
-	{tallyOwnerChannel, newTallyTable("channels_channeltally", "channel_id", "channels_channel", "o.is_active")},
+	{tallyOwnerFlow, newTallyTable("flows_flowtally", "flow_id", "flows_flow", "o.deleted_on IS NULL")},
+	{tallyOwnerChannel, newTallyTable("channels_channeltally", "channel_id", "channels_channel", "o.deleted_on IS NULL")},
 	{tallyOwnerArticle, newTallyTable("knowledge_articletally", "article_id", "knowledge_article", "o.deleted_on IS NULL")},
 }
 

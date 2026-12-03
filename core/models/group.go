@@ -79,7 +79,7 @@ const sqlSelectGroupsByOrg = `
 SELECT ROW_TO_JSON(r) FROM (
       SELECT id, uuid, name, query, status, group_type
         FROM contacts_contactgroup 
-       WHERE org_id = $1 AND is_active = TRUE AND status != 'X'
+       WHERE org_id = $1 AND deleted_on IS NULL AND status != 'X'
     ORDER BY name ASC
 ) r;`
 

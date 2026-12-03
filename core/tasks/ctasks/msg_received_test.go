@@ -240,7 +240,7 @@ func TestMsgReceivedTask(t *testing.T) {
 		},
 		{ // 18:
 			preHook: func() {
-				rt.DB.MustExec(`UPDATE flows_flow SET is_active = FALSE WHERE id = $1`, testdb.Org2Favorites.ID)
+				rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NOW() WHERE id = $1`, testdb.Org2Favorites.ID)
 			},
 			org:                 testdb.Org2,
 			channel:             testdb.Org2Channel,
@@ -252,7 +252,7 @@ func TestMsgReceivedTask(t *testing.T) {
 		},
 		{ // 19: start Fred back in our favorites flow to test retries
 			preHook: func() {
-				rt.DB.MustExec(`UPDATE flows_flow SET is_active = TRUE WHERE id = $1`, testdb.Org2Favorites.ID)
+				rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NULL WHERE id = $1`, testdb.Org2Favorites.ID)
 			},
 			org:                 testdb.Org2,
 			channel:             testdb.Org2Channel,
@@ -472,7 +472,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	assert.Nil(t, task)
 
 	// mark Fred's flow as inactive
-	rt.DB.MustExec(`UPDATE flows_flow SET is_active = FALSE where id = $1`, testdb.Org2Favorites.ID)
+	rt.DB.MustExec(`UPDATE flows_flow SET deleted_on = NOW() where id = $1`, testdb.Org2Favorites.ID)
 	models.FlushCache()
 
 	// try to resume now
