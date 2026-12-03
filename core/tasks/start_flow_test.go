@@ -329,13 +329,13 @@ func TestStartFlowTaskFlowActionLimit(t *testing.T) {
 
 	// whereas other start types aren't limited
 	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.Favorites.ID).
-		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
+		WithGroupIDs([]models.GroupID{testdb.DoctorsGroup.ID})
 
 	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
 	assert.NoError(t, err)
 	testsuite.FlushTasks(t, rt)
 
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.Favorites.ID).Returns(2)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.Favorites.ID).Returns(121)
 }
 
 func TestStartFlowTaskNonPersistedStart(t *testing.T) {
