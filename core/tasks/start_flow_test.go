@@ -327,6 +327,16 @@ func TestStartFlowTaskFlowActionLimit(t *testing.T) {
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.SingleMessage.ID).Returns(2)
 
+	// and queries only start a single contact
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeFlowAction, testdb.PickANumber.ID).
+		WithQuery(`group = "Doctors"`)
+
+	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false)
+	assert.NoError(t, err)
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowrun WHERE flow_id = $1`, testdb.PickANumber.ID).Returns(1)
+
 	// whereas other start types aren't limited
 	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.Favorites.ID).
 		WithGroupIDs([]models.GroupID{testdb.DoctorsGroup.ID})
