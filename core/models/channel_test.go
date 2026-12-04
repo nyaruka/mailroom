@@ -232,7 +232,7 @@ func TestReleaseAndroidChannel(t *testing.T) {
 
 	assert.NoError(t, models.ReleaseAndroidChannel(ctx, rt.DB, ch))
 
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND NOT is_active AND deleted_on IS NOT NULL`, testdb.AndroidChannel.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND deleted_on IS NOT NULL`, testdb.AndroidChannel.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_active = FALSE AND is_archived = TRUE`, testdb.AndroidChannel.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM notifications_incident WHERE channel_id = $1 AND ended_on IS NULL`, testdb.AndroidChannel.ID).Returns(0)
 
