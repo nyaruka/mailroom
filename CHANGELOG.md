@@ -1,3 +1,6 @@
+## v26.3.180 (2026-12-04)
+ * Stop writing is_active for channels, groups and flows
+
 ## v26.3.179 (2026-12-03)
  * Update to goflow v0.304.3
 
