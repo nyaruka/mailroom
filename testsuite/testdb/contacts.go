@@ -91,8 +91,8 @@ func InsertContactGroup(t *testing.T, rt *runtime.Runtime, org *Org, uuid assets
 
 	var id models.GroupID
 	err := rt.DB.Get(&id,
-		`INSERT INTO contacts_contactgroup(uuid, org_id, group_type, name, query, status, is_system, is_active, created_by_id, created_on, modified_by_id, modified_on) 
-		 VALUES($1, $2, $3, $4, $5, $6, FALSE, TRUE, 1, NOW(), 1, NOW()) RETURNING id`, uuid, org.ID, groupType, name, null.String(query), status,
+		`INSERT INTO contacts_contactgroup(uuid, org_id, group_type, name, query, status, is_system, created_by_id, created_on, modified_by_id, modified_on) 
+		 VALUES($1, $2, $3, $4, $5, $6, FALSE, 1, NOW(), 1, NOW()) RETURNING id`, uuid, org.ID, groupType, name, null.String(query), status,
 	)
 	require.NoError(t, err)
 

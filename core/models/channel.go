@@ -241,7 +241,7 @@ func ReleaseAndroidChannel(ctx context.Context, db *sqlx.DB, ch *AndroidChannel)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE channels_channel SET is_active = FALSE, deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, ch.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE channels_channel SET deleted_on = NOW(), modified_on = NOW() WHERE id = $1`, ch.ID); err != nil {
 		return fmt.Errorf("error deactivating channel: %w", err)
 	}
 
