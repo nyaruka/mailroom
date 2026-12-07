@@ -364,6 +364,16 @@ func TestService(t *testing.T) {
 	remaining, _ := io.ReadAll(garbled.Body)
 	assert.Equal(t, "%%%", string(remaining))
 
+	// every method called for the same callback sees the parameters in its body
+	sameReq := post("token=sesame", "application/json", `{"sequenceId": "1001", "dtmf": "5"}`)
+	assert.Equal(t, ivr.ActionResume, router.CallbackAction(sameReq))
+	callID, err = svc.CallIDForRequest(sameReq)
+	assert.NoError(t, err)
+	assert.Equal(t, "1001", callID)
+	resume, err = svc.ResumeForRequest(sameReq)
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Input: "5"}, resume)
+
 	// an action that isn't one we ask for is recognized as such from a body too
 	assert.Equal(t, ivr.ActionNone, router.CallbackAction(post("token=sesame", "application/json", `{"sequenceId": "1001", "action": "dial"}`)))
 
