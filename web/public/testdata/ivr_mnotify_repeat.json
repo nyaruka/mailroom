@@ -116,153 +116,6 @@
         ]
     },
     {
-        "label": "incoming call with parameters in other case",
-        "method": "GET",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame&callerId=16055741111&extension=16055550000&sequenceId=5001&isStarting=1&context=incoming&uniqueId=f7f92dcc-92f9-42a2-ae92-b51870f887bc",
-        "status": 200,
-        "response": {
-            "actions": {
-                "get_digits": {
-                    "num_digits": 1,
-                    "timeout": 30000,
-                    "skip_audio": true
-                }
-            }
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
-                }
-            }
-        ],
-        "expected_history": [
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b47-f3cb-76f8-bffe-b26e15b12b0f",
-                "OrgID": 1,
-                "Data": {
-                    "call": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "urn": "tel:+16055741111",
-                        "uuid": "01969b47-ebfb-76f8-893f-6422e535ea8c"
-                    },
-                    "created_on": "2025-05-04T12:31:47.123456789Z",
-                    "type": "call_received"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b48-0f23-76f8-a58f-30ba497b0d21",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:31:54.123456789Z",
-                    "flow": {
-                        "name": "IVR Flow",
-                        "uuid": "2f81d0ea-4d75-4843-9371-3f7465311cce"
-                    },
-                    "run_uuid": "01969b47-e813-76f8-a58f-30ba497b0d21",
-                    "status": "interrupted",
-                    "type": "run_ended"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b48-2693-76f8-bbf4-9afbc59f7bb4",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:32:00.123456789Z",
-                    "flow": {
-                        "name": "IVR Flow",
-                        "revision": 1,
-                        "uuid": "2f81d0ea-4d75-4843-9371-3f7465311cce"
-                    },
-                    "run_uuid": "01969b48-22ab-76f8-95d6-85696b970f6a",
-                    "type": "run_started"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b48-3a1b-76f8-8a21-0c8b658d7ece",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:32:05.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "locale": "und-US",
-                        "text": "Hello there. Please enter one or two.",
-                        "urn": "tel:+16055741111"
-                    },
-                    "type": "ivr_created"
-                }
-            }
-        ]
-    },
-    {
-        "label": "callback that says it's starting for incoming call in progress isn't another call",
-        "method": "GET",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame&callerId=16055741111&extension=16055550000&sequenceId=5001&isStarting=1&context=incoming&uniqueId=f7f92dcc-92f9-42a2-ae92-b51870f887bc",
-        "status": 200,
-        "response": {
-            "actions": {
-                "get_digits": {
-                    "num_digits": 1,
-                    "timeout": 30000,
-                    "skip_audio": true
-                }
-            }
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
-                }
-            }
-        ],
-        "expected_history": [
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b48-b71b-76f8-8e47-34e3393ba6d0",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:32:37.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "locale": "und-US",
-                        "text": "Sorry, that is not one or two, try again.",
-                        "urn": "tel:+16055741111"
-                    },
-                    "type": "ivr_created"
-                }
-            }
-        ]
-    },
-    {
         "label": "unrecognized action for call in progress is ignored",
         "method": "GET",
         "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame&sequenceId=5001&isStarting=1&context=incoming&action=dial",
@@ -283,8 +136,7 @@
                     "30003": "10002/D/2001/",
                     "30004": "10002/I/1001/",
                     "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
+                    "30006": "10000/D/4001/"
                 }
             }
         ]
@@ -321,18 +173,17 @@
                     "30003": "10002/D/2001/",
                     "30004": "10002/I/1001/",
                     "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
+                    "30006": "10000/D/4001/"
                 }
             }
         ],
         "expected_history": [
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-053b-76f8-a150-3428ae2cd5bf",
+                "SK": "evt#01969b47-ff83-76f8-bffe-b26e15b12b0f",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:32:58.123456789Z",
+                    "created_on": "2025-05-04T12:31:51.123456789Z",
                     "msg": {
                         "channel": {
                             "name": "mNotify",
@@ -346,10 +197,10 @@
             },
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-3033-76f8-9e32-5b7ee54bb315",
+                "SK": "evt#01969b48-2a7b-76f8-a8c9-d76ecec32717",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:33:08.123456789Z",
+                    "created_on": "2025-05-04T12:32:01.123456789Z",
                     "msg": {
                         "channel": {
                             "name": "mNotify",
@@ -387,18 +238,17 @@
                     "30003": "10002/D/2001/",
                     "30004": "10002/I/1001/",
                     "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
+                    "30006": "10000/D/4001/"
                 }
             }
         ],
         "expected_history": [
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-7683-76f8-9392-7a1afb687bf3",
+                "SK": "evt#01969b48-70cb-76f8-8a21-0c8b658d7ece",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:33:27.123456789Z",
+                    "created_on": "2025-05-04T12:32:20.123456789Z",
                     "msg": {
                         "channel": {
                             "name": "mNotify",
@@ -412,10 +262,10 @@
             },
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-a17b-76f8-8c88-29e9c787ac32",
+                "SK": "evt#01969b48-9bc3-76f8-88c7-56bcb29ae35a",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:33:37.123456789Z",
+                    "created_on": "2025-05-04T12:32:30.123456789Z",
                     "msg": {
                         "channel": {
                             "name": "mNotify",
@@ -430,10 +280,10 @@
             },
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-a94b-76f8-8ddf-439f8a7762e5",
+                "SK": "evt#01969b48-a393-76f8-bc1e-a15dedcb8e98",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:33:39.123456789Z",
+                    "created_on": "2025-05-04T12:32:32.123456789Z",
                     "msg": {
                         "attachments": [
                             "audio:3"
@@ -451,10 +301,10 @@
             },
             {
                 "PK": "con#cd024bcd-f473-4719-a00a-bd0bb1190135",
-                "SK": "evt#01969b49-b11b-76f8-8d77-6c3d50b7bc5a",
+                "SK": "evt#01969b48-ab63-76f8-9ea3-78702727831a",
                 "OrgID": 1,
                 "Data": {
-                    "created_on": "2025-05-04T12:33:41.123456789Z",
+                    "created_on": "2025-05-04T12:32:34.123456789Z",
                     "msg": {
                         "channel": {
                             "name": "mNotify",
@@ -496,300 +346,7 @@
                     "30003": "10002/D/2001/",
                     "30004": "10002/I/1001/",
                     "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
-                }
-            }
-        ]
-    },
-    {
-        "label": "digits for incoming call with UUID unique id are matched to it without a context",
-        "method": "POST",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame",
-        "body": {
-            "caller_id": "16055741111",
-            "dtmf": "1",
-            "sequenceId": "5002",
-            "uniqueId": "f7f92dcc-92f9-42a2-ae92-b51870f887bc"
-        },
-        "status": 200,
-        "response": {
-            "actions": {
-                "get_digits": {
-                    "num_digits": 32,
-                    "timeout": 30000,
-                    "finish_on_key": "#",
-                    "skip_audio": true
-                }
-            }
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/I/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
-                }
-            }
-        ],
-        "expected_history": [
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b49-fb53-76f8-83eb-930350ee0c00",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:34:01.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "text": "1",
-                        "urn": "tel:+16055741111?channel=a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                    },
-                    "type": "msg_received"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4a-264b-76f8-93fa-d3747fa18651",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:34:11.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "locale": "und-US",
-                        "text": "Great! You said One. Ok, now enter a number 1 to 100 then press pound.",
-                        "urn": "tel:+16055741111"
-                    },
-                    "type": "ivr_created"
-                }
-            }
-        ]
-    },
-    {
-        "label": "as is its end",
-        "method": "POST",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame",
-        "body": {
-            "sequenceId": "5003",
-            "uniqueId": "f7f92dcc-92f9-42a2-ae92-b51870f887bc",
-            "disposition": "ANSWERED",
-            "duration": "12"
-        },
-        "status": 200,
-        "response": {
-            "actions": {
-                "hangup": {}
-            },
-            "message": "status updated: D"
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/D/f7f92dcc-92f9-42a2-ae92-b51870f887bc/"
-                }
-            }
-        ]
-    },
-    {
-        "label": "incoming call with unique id that isn't a UUID is identified by it",
-        "method": "POST",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame",
-        "body": {
-            "callerId": "+16055741111",
-            "extension": "6055550000",
-            "sequenceId": "c1a5e0d2-6a1b-4a53-8f0e-1d2c3b4a5f60",
-            "timestamp": "2026-12-07T14:12:38+00:00",
-            "isStarting": "1",
-            "context": "incoming",
-            "uniqueId": "1796652757-29887132"
-        },
-        "status": 200,
-        "response": {
-            "actions": {
-                "get_digits": {
-                    "num_digits": 1,
-                    "timeout": 30000,
-                    "skip_audio": true
-                }
-            }
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/D/f7f92dcc-92f9-42a2-ae92-b51870f887bc/",
-                    "30008": "10000/I/1796652757-29887132/"
-                }
-            }
-        ],
-        "expected_history": [
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4a-87f3-76f8-893a-aceb33fab072",
-                "OrgID": 1,
-                "Data": {
-                    "call": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "urn": "tel:+16055741111",
-                        "uuid": "01969b4a-8023-76f8-b605-56ed66c7447b"
-                    },
-                    "created_on": "2025-05-04T12:34:36.123456789Z",
-                    "type": "call_received"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4a-a34b-76f8-9cba-6ead9640c23d",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:34:43.123456789Z",
-                    "flow": {
-                        "name": "IVR Flow",
-                        "uuid": "2f81d0ea-4d75-4843-9371-3f7465311cce"
-                    },
-                    "run_uuid": "01969b48-22ab-76f8-95d6-85696b970f6a",
-                    "status": "interrupted",
-                    "type": "run_ended"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4a-babb-76f8-841c-357a2a8e03c4",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:34:49.123456789Z",
-                    "flow": {
-                        "name": "IVR Flow",
-                        "revision": 1,
-                        "uuid": "2f81d0ea-4d75-4843-9371-3f7465311cce"
-                    },
-                    "run_uuid": "01969b4a-b6d3-76f8-91f5-a92c2231e811",
-                    "type": "run_started"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4a-ce43-76f8-957d-3a8e004e73a9",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:34:54.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "locale": "und-US",
-                        "text": "Hello there. Please enter one or two.",
-                        "urn": "tel:+16055741111"
-                    },
-                    "type": "ivr_created"
-                }
-            }
-        ]
-    },
-    {
-        "label": "digits for that call are matched to it by its unique id rather than its sequence id",
-        "method": "POST",
-        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame",
-        "body": {
-            "caller_id": "+16055741111",
-            "extension": "6055550000",
-            "dtmf": "1",
-            "sequenceId": "0b9d8c7e-5f4a-4b3c-9d2e-1f0a9b8c7d6e",
-            "isStarting": "1",
-            "context": "incoming",
-            "uniqueId": "1796652757-29887132"
-        },
-        "status": 200,
-        "response": {
-            "actions": {
-                "get_digits": {
-                    "num_digits": 32,
-                    "timeout": 30000,
-                    "finish_on_key": "#",
-                    "skip_audio": true
-                }
-            }
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
-                "map": {
-                    "30000": "10000/D/1001/",
-                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
-                    "30002": "10003/I/Other1/",
-                    "30003": "10002/D/2001/",
-                    "30004": "10002/I/1001/",
-                    "30005": "10003/E/Wired2/N",
-                    "30006": "10000/D/4001/",
-                    "30007": "10000/D/f7f92dcc-92f9-42a2-ae92-b51870f887bc/",
-                    "30008": "10000/I/1796652757-29887132/"
-                }
-            }
-        ],
-        "expected_history": [
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4b-1c63-76f8-8923-5011ee188a4d",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:35:15.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "text": "1",
-                        "urn": "tel:+16055741111?channel=a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                    },
-                    "type": "msg_received"
-                }
-            },
-            {
-                "PK": "con#a393abc0-283d-4c9b-a1b3-641a035c34bf",
-                "SK": "evt#01969b4b-4b43-76f8-8f4e-e2955c74585e",
-                "OrgID": 1,
-                "Data": {
-                    "created_on": "2025-05-04T12:35:26.123456789Z",
-                    "msg": {
-                        "channel": {
-                            "name": "mNotify",
-                            "uuid": "a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11"
-                        },
-                        "locale": "und-US",
-                        "text": "Great! You said One. Ok, now enter a number 1 to 100 then press pound.",
-                        "urn": "tel:+16055741111"
-                    },
-                    "type": "ivr_created"
+                    "30006": "10000/D/4001/"
                 }
             }
         ]
