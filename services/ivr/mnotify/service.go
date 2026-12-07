@@ -60,8 +60,7 @@ const (
 	paramRecordingURL = "recordingurl"
 	paramToken        = "token"
 
-	// the tracking id we gave when starting a call
-	// TODO(mnotify): unconfirmed - whether callbacks carry it
+	// the tracking id of a call, which is the one we gave when starting it or else one given by the provider
 	paramUniqueID = "uniqueid"
 
 	// the outcome of a call that has ended
@@ -81,6 +80,8 @@ const (
 // params are the parameters of a callback, keyed by name without case or underscores.
 // TODO(mnotify): unconfirmed - whether callbacks carry these in their URL or in a body, so both are read
 type params map[string]string
+
+func (p params) Get(name string) string { return p[name] }
 
 // add sets the parameters from one part of a request that weren't in an earlier part. Within a part the first
 // name in order that has a value wins, so that which wins of a parameter given under two names is always the same.
@@ -179,8 +180,6 @@ func parseBody(body []byte) map[string]string {
 	}
 	return values
 }
-
-func (p params) Get(name string) string { return p[name] }
 
 type service struct {
 	httpClient *http.Client
@@ -438,7 +437,7 @@ func (s *service) URNForRequest(r *http.Request) (urns.URN, error) {
 // CallIDForRequest implements ivr.Service. A call that the provider has given a unique id, i.e. one we didn't
 // start, is identified by that, and any other by its sequence id.
 // TODO(mnotify): unconfirmed - that the sequence id is stable and unique for a call, and that every callback for an
-// incoming call has its unique id and context
+// incoming call has its unique id
 func (s *service) CallIDForRequest(r *http.Request) (string, error) {
 	q := requestParams(r)
 

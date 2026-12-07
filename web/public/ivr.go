@@ -271,11 +271,11 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 	// a call that we already have isn't a new one, whatever its callback says
 	if action == ivr.ActionIncoming {
 		if externalID, _ := svc.CallIDForRequest(r); externalID != "" {
-			existing, err := models.GetCallByExternalID(ctx, rt.DB, ch.ID(), externalID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			existing, err := findCallByExternalID(ctx, rt, ch, externalID, true)
+			if err != nil {
 				return nil, svc.WriteErrorResponse(w, fmt.Errorf("unable to load call for request: %w", err))
 			}
-			if err == nil && (existing.Status() == models.CallStatusWired || existing.Status() == models.CallStatusInProgress) {
+			if existing != nil {
 				action = ivr.ActionResume
 			}
 		}
@@ -317,7 +317,7 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 
 	case ivr.ActionStart:
 		// a call that has ended on our side isn't brought back by a late or repeated start
-		if call.Status() != models.CallStatusWired && call.Status() != models.CallStatusInProgress {
+		if !isActive(call) {
 			return call, svc.WriteEmptyResponse(w, "call no longer active, ignoring")
 		}
 
@@ -338,9 +338,14 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 	return handleCallAction(ctx, rt, oa, ch, svc, call, action, r, w)
 }
 
-// findCallByExternalID finds the channel's call with the given provider id, if there is one that the given action
-// can be for
-func findCallByExternalID(ctx context.Context, rt *runtime.Runtime, ch *models.Channel, externalID, action string) (*models.Call, error) {
+// isActive returns whether the given call has yet to end
+func isActive(call *models.Call) bool {
+	return call.Status() == models.CallStatusWired || call.Status() == models.CallStatusInProgress
+}
+
+// findCallByExternalID finds the channel's call with the given provider id, if there is one, optionally only if
+// it has yet to end
+func findCallByExternalID(ctx context.Context, rt *runtime.Runtime, ch *models.Channel, externalID string, activeOnly bool) (*models.Call, error) {
 	call, err := models.GetCallByExternalID(ctx, rt.DB, ch.ID(), externalID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -349,8 +354,7 @@ func findCallByExternalID(ctx context.Context, rt *runtime.Runtime, ch *models.C
 		return nil, err
 	}
 
-	// a provider id that leads to a call which has ended can't be for one that is starting, so is a reused id
-	if action == ivr.ActionStart && call.Status() != models.CallStatusWired && call.Status() != models.CallStatusInProgress {
+	if activeOnly && !isActive(call) {
 		return nil, nil
 	}
 	return call, nil
@@ -359,6 +363,9 @@ func findCallByExternalID(ctx context.Context, rt *runtime.Runtime, ch *models.C
 // findRoutedCall finds the call that a request to a single callback URL is for, trying in turn our own UUID for the
 // call, the provider's id for it and, for a call that the provider hasn't given us an id for yet, the URN called
 func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, router ivr.CallbackRouter, action string, r *http.Request) (*models.Call, error) {
+	// a provider id that leads to a call which has ended can't be for one that is starting, so is a reused id
+	activeOnly := action == ivr.ActionStart
+
 	// requests aren't signed so a UUID is only trusted to pick between this channel's own calls
 	if callUUID := router.CallUUIDForRequest(r); uuids.Is(string(callUUID)) {
 		call, err := models.GetCallByUUID(ctx, rt.DB, oa.OrgID(), callUUID)
@@ -370,14 +377,14 @@ func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		}
 
 		// a provider can identify its own calls by UUID too, so one that isn't ours can be its id for a call
-		call, err = findCallByExternalID(ctx, rt, ch, string(callUUID), action)
+		call, err = findCallByExternalID(ctx, rt, ch, string(callUUID), activeOnly)
 		if err != nil || call != nil {
 			return call, err
 		}
 	}
 
 	if externalID, _ := svc.CallIDForRequest(r); externalID != "" {
-		call, err := findCallByExternalID(ctx, rt, ch, externalID, action)
+		call, err := findCallByExternalID(ctx, rt, ch, externalID, activeOnly)
 		if err != nil || call != nil {
 			return call, err
 		}
