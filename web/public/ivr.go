@@ -338,6 +338,24 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 	return handleCallAction(ctx, rt, oa, ch, svc, call, action, r, w)
 }
 
+// findCallByExternalID finds the channel's call with the given provider id, if there is one that the given action
+// can be for
+func findCallByExternalID(ctx context.Context, rt *runtime.Runtime, ch *models.Channel, externalID, action string) (*models.Call, error) {
+	call, err := models.GetCallByExternalID(ctx, rt.DB, ch.ID(), externalID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// a provider id that leads to a call which has ended can't be for one that is starting, so is a reused id
+	if action == ivr.ActionStart && call.Status() != models.CallStatusWired && call.Status() != models.CallStatusInProgress {
+		return nil, nil
+	}
+	return call, nil
+}
+
 // findRoutedCall finds the call that a request to a single callback URL is for, trying in turn our own UUID for the
 // call, the provider's id for it and, for a call that the provider hasn't given us an id for yet, the URN called
 func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, router ivr.CallbackRouter, action string, r *http.Request) (*models.Call, error) {
@@ -350,17 +368,18 @@ func findRoutedCall(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+
+		// a provider can identify its own calls by UUID too, so one that isn't ours can be its id for a call
+		call, err = findCallByExternalID(ctx, rt, ch, string(callUUID), action)
+		if err != nil || call != nil {
+			return call, err
+		}
 	}
 
 	if externalID, _ := svc.CallIDForRequest(r); externalID != "" {
-		call, err := models.GetCallByExternalID(ctx, rt.DB, ch.ID(), externalID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-
-		// a provider id that leads to a call which has ended can't be for one that is starting, so is a reused id
-		if err == nil && (action != ivr.ActionStart || call.Status() == models.CallStatusWired || call.Status() == models.CallStatusInProgress) {
-			return call, nil
+		call, err := findCallByExternalID(ctx, rt, ch, externalID, action)
+		if err != nil || call != nil {
+			return call, err
 		}
 	}
 
