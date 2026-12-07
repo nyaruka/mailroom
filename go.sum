@@ -193,8 +193,8 @@ github.com/naoina/go-stringutil v0.1.0 h1:rCUeRUHjBjGTSHl0VC00jUPLz8/F9dDzYI70Hz
 github.com/naoina/go-stringutil v0.1.0/go.mod h1:XJ2SJL9jCtBh+P9q5btrd/Ylo8XwT/h1USek5+NqSA0=
 github.com/naoina/toml v0.1.1 h1:PT/lllxVVN0gzzSqSlHEmP8MJB4MY2U7STGxiouV4X8=
 github.com/naoina/toml v0.1.1/go.mod h1:NBIhNtsFMo3G2szEBne+bO4gS192HuIYRqfvOWb4i1E=
-github.com/nyaruka/ezconf v0.8.0 h1:0MIQDp7H4/FjATUz/6jrOJ+QMjptnksBWKvUzRI2INE=
-github.com/nyaruka/ezconf v0.8.0/go.mod h1:o+Cb7iDSYIeg+YEDrY9yP7kIDCBXS+fRrEpcgI0zUwE=
+github.com/nyaruka/ezconf v0.9.0 h1:AN0/JECqkT0PDByIiTnLh6kUdy4X34h+XybVUzKSw6Y=
+github.com/nyaruka/ezconf v0.9.0/go.mod h1:o+Cb7iDSYIeg+YEDrY9yP7kIDCBXS+fRrEpcgI0zUwE=
 github.com/nyaruka/gocommon v1.100.3 h1:v4b3MgVJKrhg05fLm9TwZbFa0S82ZUXt+RkIOM7a80o=
 github.com/nyaruka/gocommon v1.100.3/go.mod h1:s+AO3iqOoUOxw8Bt8qRqKbVms0BDTGHjWQeAP7OHe2E=
 github.com/nyaruka/goflow v0.304.3 h1:CCICgO4xfVMPaNKsIVG4fRtSj50tTyUZcO/gpSV4gSU=

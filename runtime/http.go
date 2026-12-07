@@ -71,7 +71,7 @@ func newWebhookClient(cfg *Config) *http.Client {
 	inner := &http.Client{Transport: httpx.WithAccessControl(newWebhookTransport(cfg), access)}
 	return &http.Client{
 		Transport: &webhookTransport{client: inner},
-		Timeout:   time.Duration(cfg.WebhooksTimeout) * time.Millisecond,
+		Timeout:   cfg.WebhooksTimeout,
 	}
 }
 

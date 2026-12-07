@@ -179,7 +179,7 @@ type WebhookNode struct {
 func (n *WebhookNode) Record(ctx context.Context, rt *runtime.Runtime, events []*events.WebhookCalled) error {
 	numHealthy, numUnhealthy := 0, 0
 	for _, e := range events {
-		if e.ElapsedMS <= rt.Config.WebhooksHealthyResponseLimit {
+		if time.Duration(e.ElapsedMS)*time.Millisecond <= rt.Config.WebhooksHealthyResponseLimit {
 			numHealthy++
 		} else {
 			numUnhealthy++

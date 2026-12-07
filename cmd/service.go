@@ -44,9 +44,8 @@ func Service(cfg *runtime.Config, version, date string, logHandler slog.Handler)
 	log.Info("starting mailroom", "version", version, "released", date)
 
 	if cfg.ClockOffset != 0 {
-		offset := time.Duration(cfg.ClockOffset) * time.Second
-		dates.SetNowFunc(func() time.Time { return time.Now().Add(offset) })
-		log.Warn("using offset clock", "clock-offset", offset)
+		dates.SetNowFunc(func() time.Time { return time.Now().Add(cfg.ClockOffset) })
+		log.Warn("using offset clock", "clock-offset", cfg.ClockOffset)
 	}
 	if cfg.UUIDSeed != 0 {
 		uuids.SetGenerator(uuids.NewSeededGenerator(int64(cfg.UUIDSeed), dates.Now))

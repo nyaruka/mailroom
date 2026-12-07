@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/nyaruka/gocommon/httpx"
@@ -44,13 +45,12 @@ type Config struct {
 
 	DefaultContactLimit int `help:"the maximum number of contacts a workspace can have, when not set on the workspace itself, zero means no limit"`
 
-	WebhooksTimeout              int      `help:"the timeout in milliseconds for webhook calls from engine"`
-	WebhooksMaxRetries           int      `help:"the number of times to retry a failed webhook call"`
-	WebhooksMaxBodyBytes         int      `help:"the maximum size of bytes to a webhook call response body"`
-	WebhooksInitialBackoff       int      `help:"the initial backoff in milliseconds when retrying a failed webhook call"`
-	WebhooksBackoffJitter        float64  `help:"the amount of jitter to apply to backoff times"`
-	WebhooksHealthyResponseLimit int      `help:"the limit in milliseconds for webhook response to be considered healthy"`
-	WebhooksBlockedDomains       []string `help:"comma separated list of domains (including subdomains) which flows can't make webhook calls to, e.g. messaging provider APIs"`
+	WebhooksTimeout              time.Duration `help:"the timeout for webhook calls from engine"`
+	WebhooksMaxRetries           int           `help:"the number of times to retry a failed webhook call"`
+	WebhooksMaxBodyBytes         int           `help:"the maximum size of bytes to a webhook call response body"`
+	WebhooksBackoffJitter        float64       `help:"the amount of jitter to apply to backoff times"`
+	WebhooksHealthyResponseLimit time.Duration `help:"the limit for webhook response time to be considered healthy"`
+	WebhooksBlockedDomains       []string      `help:"comma separated list of domains (including subdomains) which flows can't make webhook calls to, e.g. messaging provider APIs"`
 
 	SMTPServer         string   `help:"the default SMTP configuration for sending flow emails, e.g. smtp://user%40password@server:port/?from=foo%40gmail.com"`
 	DisallowedNetworks []string `help:"comma separated list of IP addresses and networks which engine can't make HTTP calls to"`
@@ -87,10 +87,10 @@ type Config struct {
 	IDObfuscationKey             string `help:"key used to decode obfuscated IDs, as 4 comma separated integers" validate:"omitempty,hexadecimal,len=32"`
 	WhatsappAdminSystemUserToken string `help:"the token of the admin system user for WhatsApp, used to sync templates"`
 
-	LogLevel    slog.Level `help:"the logging level courier should use"`
-	UUIDSeed    int        `help:"seed to use for UUID generation in a testing environment"`
-	ClockOffset int        `help:"seconds to offset the clock by in a testing environment, whose database clock should be offset to match"`
-	Version     string     `help:"the version of this mailroom install"`
+	LogLevel    slog.Level    `help:"the logging level courier should use"`
+	UUIDSeed    int           `help:"seed to use for UUID generation in a testing environment"`
+	ClockOffset time.Duration `help:"the amount to offset the clock by in a testing environment, whose database clock should be offset to match"`
+	Version     string        `help:"the version of this mailroom install"`
 
 	// parsed values that can't be set directly
 	DisallowedIPs          []net.IP
@@ -127,9 +127,9 @@ func NewDefaultConfig() *Config {
 
 		DefaultContactLimit: 10_000_000,
 
-		WebhooksTimeout:              15000,
+		WebhooksTimeout:              15 * time.Second,
 		WebhooksMaxBodyBytes:         256 * 1024, // 256 KiB
-		WebhooksHealthyResponseLimit: 10000,
+		WebhooksHealthyResponseLimit: 10 * time.Second,
 
 		SMTPServer:         "",
 		DisallowedNetworks: []string{`127.0.0.0/8`, `::1`, `fe80::/10`, `fc00::/7`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `0.0.0.0/8`},
