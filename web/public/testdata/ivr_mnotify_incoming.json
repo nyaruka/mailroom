@@ -437,5 +437,33 @@
                 }
             }
         ]
+    },
+    {
+        "label": "unrecognized action for call in progress is ignored",
+        "method": "GET",
+        "path": "/mr/ivr/c/a2b5d3cf-8a0c-4a0f-9a35-6a1e0d0f7b11/callback?token=sesame&sequenceId=5004&isStarting=1&context=incoming&uniqueId=1796652757-29887132&action=dial",
+        "status": 200,
+        "response": {
+            "actions": {
+                "hangup": {}
+            },
+            "message": "unrecognized callback, ignoring"
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT id::text, contact_id || '/' || status || '/' || external_id || '/' || COALESCE(error_reason, '') FROM ivr_call",
+                "map": {
+                    "30000": "10000/D/1001/",
+                    "30001": "10001/E/01969b47-2c93-76f8-b774-0a98171a0712/B",
+                    "30002": "10003/I/Other1/",
+                    "30003": "10002/D/2001/",
+                    "30004": "10002/I/1001/",
+                    "30005": "10003/E/Wired2/N",
+                    "30006": "10000/D/4001/",
+                    "30007": "10000/D/f7f92dcc-92f9-42a2-ae92-b51870f887bc/",
+                    "30008": "10000/I/1796652757-29887132/"
+                }
+            }
+        ]
     }
 ]
