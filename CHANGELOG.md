@@ -1,3 +1,6 @@
+## v26.3.183 (2026-12-07)
+ * Read deleted_on for triggers, campaign events and resthook subscribers and write it on soft delete
+
 ## v26.3.182 (2026-12-07)
  * Make time span webhook config fields durations and reject bare durations without a unit
  * Remove unread webhook config fields
