@@ -51,7 +51,7 @@ func queryParams(r *http.Request) params {
 
 // requestParams gets the parameters of a callback, which the provider documents as being in its URL but also
 // shows as a JSON body, so they're taken from the URL and then from a body as JSON or a form. They're read only
-// once for a request however often they're asked for.
+// once for a request however often they're asked for, so what's returned is shared and isn't to be modified.
 func requestParams(r *http.Request) params {
 	if parsed, ok := r.Body.(*parsedBody); ok {
 		return parsed.params
