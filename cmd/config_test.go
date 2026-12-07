@@ -4,6 +4,7 @@ import (
 	"flag"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/nyaruka/ezconf"
 	"github.com/nyaruka/mailroom/v26/runtime"
@@ -28,10 +29,10 @@ func TestLoadConfig(t *testing.T) {
 	cfg.Domain = "example.com"
 	cfg.WebhooksBlockedDomains = []string{"chat.example.com"}
 
-	require.NoError(t, loadConfig(cfg, []string{`--domain=temba.io`, `--clock-offset=-3600`}))
+	require.NoError(t, loadConfig(cfg, []string{`--domain=temba.io`, `--clock-offset=-1h`}))
 	assert.Equal(t, "temba.io", cfg.Domain)
 	assert.Equal(t, []string{"chat.example.com"}, cfg.WebhooksBlockedDomains)
-	assert.Equal(t, -3600, cfg.ClockOffset)
+	assert.Equal(t, -time.Hour, cfg.ClockOffset)
 
 	// and the loaded config is parsed so it's ready to be used
 	assert.Len(t, cfg.DisallowedNets, 9)
@@ -40,6 +41,10 @@ func TestLoadConfig(t *testing.T) {
 	// invalid values are rejected
 	err := loadConfig(runtime.NewDefaultConfig(), []string{`--disallowed-networks="127.0.0.1`})
 	assert.Error(t, err)
+
+	// durations need units, so a bare number is rejected
+	err = loadConfig(runtime.NewDefaultConfig(), []string{`--webhooks-timeout=15000`})
+	assert.EqualError(t, err, `error loading configuration: invalid value "15000" for flag -webhooks-timeout: parse error`)
 
 	// as are values which fail validation
 	err = loadConfig(runtime.NewDefaultConfig(), []string{`--db=mysql://temba:temba@postgres/temba`, `--valkey=bluedis://valkey:6379/15`})
