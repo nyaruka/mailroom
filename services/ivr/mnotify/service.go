@@ -20,6 +20,7 @@ import (
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/urns"
+	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/core/events"
 	"github.com/nyaruka/goflow/core/hints"
@@ -278,7 +279,7 @@ func (s *service) CallbackAction(r *http.Request) string {
 
 	if isTrue(q.Get(paramIsStarting)) {
 		// the context of a call we started is one we chose, that of any other call is set on the provider side
-		if strings.EqualFold(q.Get(paramContext), contextOutgoing) || s.CallUUIDForRequest(r) != "" {
+		if strings.EqualFold(q.Get(paramContext), contextOutgoing) || ownUniqueID(q) != "" {
 			return ivr.ActionStart
 		}
 		return ivr.ActionIncoming
@@ -290,7 +291,21 @@ func (s *service) CallbackAction(r *http.Request) string {
 
 // CallUUIDForRequest implements ivr.CallbackRouter
 func (s *service) CallUUIDForRequest(r *http.Request) core.CallUUID {
-	return core.CallUUID(requestParams(r).Get(paramUniqueID))
+	return core.CallUUID(ownUniqueID(requestParams(r)))
+}
+
+// ownUniqueID returns the request's unique id if it's one we gave to a call we started, which is that call's UUID.
+// Any other call has one given to it by the provider, which can be a UUID too, so that takes the call's context
+// not being one that says the call came from elsewhere.
+func ownUniqueID(q params) string {
+	id := q.Get(paramUniqueID)
+	if !uuids.Is(id) {
+		return ""
+	}
+	if context := q.Get(paramContext); context != "" && !strings.EqualFold(context, contextOutgoing) {
+		return ""
+	}
+	return id
 }
 
 // StatusForRequest implements ivr.Service
@@ -420,12 +435,20 @@ func (s *service) URNForRequest(r *http.Request) (urns.URN, error) {
 	return urn, err
 }
 
-// CallIDForRequest implements ivr.Service
-// TODO(mnotify): unconfirmed - that the sequence id is stable and unique for a call
+// CallIDForRequest implements ivr.Service. A call that the provider has given a unique id, i.e. one we didn't
+// start, is identified by that, and any other by its sequence id.
+// TODO(mnotify): unconfirmed - that the sequence id is stable and unique for a call, and that every callback for an
+// incoming call has its unique id and context
 func (s *service) CallIDForRequest(r *http.Request) (string, error) {
-	id := requestParams(r).Get(paramSequenceID)
+	q := requestParams(r)
+
+	if id := q.Get(paramUniqueID); id != "" && id != ownUniqueID(q) {
+		return id, nil
+	}
+
+	id := q.Get(paramSequenceID)
 	if id == "" {
-		return "", errors.New("no sequence id set on call")
+		return "", errors.New("no unique id or sequence id set on call")
 	}
 	return id, nil
 }

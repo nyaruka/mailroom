@@ -186,6 +186,48 @@ func TestService(t *testing.T) {
 	assert.Equal(t, core.CallUUID("0199bad8-f98d-75a3-b641-2718a25ac3f5"), router.CallUUIDForRequest(request("uniqueId=0199bad8-f98d-75a3-b641-2718a25ac3f5")))
 	assert.Equal(t, core.CallUUID(""), router.CallUUIDForRequest(request("SequenceID=123")))
 
+	// a unique id that isn't a UUID was given to the call by the provider, so the call isn't one we started and
+	// that's what identifies it
+	incoming := "callerId=%2B233541234567&extension=0501234567&sequenceId=f7f92dcc-92f9-42a2-ae92-b51870f887bc&isStarting=1&context=incoming&uniqueId=1796652757-29887132"
+	assert.Equal(t, ivr.ActionIncoming, router.CallbackAction(request(incoming)))
+	assert.Equal(t, core.CallUUID(""), router.CallUUIDForRequest(request(incoming)))
+
+	incomingID, err := svc.CallIDForRequest(request(incoming))
+	assert.NoError(t, err)
+	assert.Equal(t, "1796652757-29887132", incomingID)
+
+	incomingURN, err := svc.URNForRequest(request(incoming))
+	assert.NoError(t, err)
+	assert.Equal(t, urns.URN("tel:+233541234567"), incomingURN)
+
+	// which can be a UUID too, and then it's the call's context that says it isn't one of ours
+	incomingUUID := "callerId=%2B233541234567&extension=0501234567&sequenceId=f7f92dcc-92f9-42a2-ae92-b51870f887bc&isStarting=1&context=incoming&uniqueId=3c0e1f6a-5d1b-4f0e-9d2a-7b8c9d0e1f2a"
+	assert.Equal(t, ivr.ActionIncoming, router.CallbackAction(request(incomingUUID)))
+	assert.Equal(t, core.CallUUID(""), router.CallUUIDForRequest(request(incomingUUID)))
+
+	incomingID, err = svc.CallIDForRequest(request(incomingUUID))
+	assert.NoError(t, err)
+	assert.Equal(t, "3c0e1f6a-5d1b-4f0e-9d2a-7b8c9d0e1f2a", incomingID)
+
+	// including on its later callbacks
+	incomingID, err = svc.CallIDForRequest(request("caller_id=233541234567&dtmf=1&sequenceId=f7f92dcc-92f9-42a2-ae92-b51870f887bc&context=incoming&uniqueId=3c0e1f6a-5d1b-4f0e-9d2a-7b8c9d0e1f2a"))
+	assert.NoError(t, err)
+	assert.Equal(t, "3c0e1f6a-5d1b-4f0e-9d2a-7b8c9d0e1f2a", incomingID)
+
+	// whereas a call we started is still identified by its sequence id
+	for _, query := range []string{
+		"sequenceId=123&uniqueId=0199bad8-f98d-75a3-b641-2718a25ac3f5",
+		"sequenceId=123&uniqueId=0199bad8-f98d-75a3-b641-2718a25ac3f5&context=outgoing",
+	} {
+		startedID, err := svc.CallIDForRequest(request(query))
+		assert.NoError(t, err)
+		assert.Equal(t, "123", startedID)
+		assert.Equal(t, core.CallUUID("0199bad8-f98d-75a3-b641-2718a25ac3f5"), router.CallUUIDForRequest(request(query)))
+	}
+
+	_, err = svc.CallIDForRequest(request("context=incoming"))
+	assert.EqualError(t, err, "no unique id or sequence id set on call")
+
 	// the contact is whichever number isn't ours
 	urn, err := svc.URNForRequest(request("CallerId=233541234567&Extension=233501234567"))
 	assert.NoError(t, err)
