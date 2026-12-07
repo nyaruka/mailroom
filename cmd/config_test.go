@@ -42,6 +42,10 @@ func TestLoadConfig(t *testing.T) {
 	err := loadConfig(runtime.NewDefaultConfig(), []string{`--disallowed-networks="127.0.0.1`})
 	assert.Error(t, err)
 
+	// durations need units, so a bare number is rejected
+	err = loadConfig(runtime.NewDefaultConfig(), []string{`--webhooks-timeout=15000`})
+	assert.EqualError(t, err, `error loading configuration: invalid value "15000" for flag -webhooks-timeout: parse error`)
+
 	// as are values which fail validation
 	err = loadConfig(runtime.NewDefaultConfig(), []string{`--db=mysql://temba:temba@postgres/temba`, `--valkey=bluedis://valkey:6379/15`})
 	assert.EqualError(t, err, "invalid configuration: field 'DB' must start with 'postgres:', field 'Valkey' must start with 'valkey:' or 'valkeys:'")

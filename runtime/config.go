@@ -46,9 +46,7 @@ type Config struct {
 	DefaultContactLimit int `help:"the maximum number of contacts a workspace can have, when not set on the workspace itself, zero means no limit"`
 
 	WebhooksTimeout              time.Duration `help:"the timeout for webhook calls from engine"`
-	WebhooksMaxRetries           int           `help:"the number of times to retry a failed webhook call"`
 	WebhooksMaxBodyBytes         int           `help:"the maximum size of bytes to a webhook call response body"`
-	WebhooksBackoffJitter        float64       `help:"the amount of jitter to apply to backoff times"`
 	WebhooksHealthyResponseLimit time.Duration `help:"the limit for webhook response time to be considered healthy"`
 	WebhooksBlockedDomains       []string      `help:"comma separated list of domains (including subdomains) which flows can't make webhook calls to, e.g. messaging provider APIs"`
 
