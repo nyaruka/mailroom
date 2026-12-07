@@ -134,8 +134,8 @@ func TestGetExpired(t *testing.T) {
 	assert.Equal(t, []models.ContactID{testdb.Ann.ID, testdb.Cat.ID}, bcast.ContactIDs)
 	assert.Equal(t, []models.GroupID{testdb.DoctorsGroup.ID}, bcast.GroupIDs)
 
-	// schedules of suspended workspaces aren't returned
-	testdb.Org1.SetStatus(t, rt, models.OrgStatusSuspended)
+	// paused schedules aren't returned, e.g. those of suspended workspaces
+	rt.DB.MustExec(`UPDATE schedules_schedule SET is_paused = TRUE`)
 
 	schedules, err = models.GetUnfiredSchedules(ctx, rt.DB.DB)
 	assert.NoError(t, err)
