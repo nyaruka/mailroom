@@ -159,7 +159,7 @@ func (s *Schedule) DeleteWithTarget(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("error deactivating scheduled broadcast: %w", err)
 		}
 	} else if s.Trigger != nil {
-		if _, err := tx.ExecContext(ctx, `UPDATE triggers_trigger SET is_active = FALSE, schedule_id = NULL WHERE id = $1`, s.Trigger.ID()); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE triggers_trigger SET is_active = FALSE, deleted_on = NOW(), schedule_id = NULL WHERE id = $1`, s.Trigger.ID()); err != nil {
 			return fmt.Errorf("error deactivating scheduled trigger: %w", err)
 		}
 	}
@@ -323,7 +323,7 @@ SELECT ROW_TO_JSON(s) FROM (
                 (SELECT ARRAY_AGG(tg.contactgroup_id) FROM (SELECT contactgroup_id FROM triggers_trigger_groups WHERE trigger_id = t.id) tg) AS include_group_ids,
                 (SELECT ARRAY_AGG(te.contactgroup_id) FROM (SELECT contactgroup_id FROM triggers_trigger_exclude_groups WHERE trigger_id = t.id) te) AS exclude_group_ids
             FROM triggers_trigger t 
-            WHERE t.schedule_id = s.id AND t.is_active = TRUE AND t.is_archived = FALSE
+            WHERE t.schedule_id = s.id AND t.deleted_on IS NULL AND t.is_archived = FALSE
         ) r) AS trigger
         FROM schedules_schedule s 
         JOIN orgs_org o ON s.org_id = o.id

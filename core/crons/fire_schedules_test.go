@@ -74,6 +74,7 @@ func TestFireSchedules(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT is_active FROM msgs_broadcast WHERE id = $1`, b1.ID).Returns(false)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM schedules_schedule WHERE id = $1`, s3).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT is_active FROM triggers_trigger WHERE id = $1`, t1).Returns(false)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE id = $1 AND deleted_on IS NOT NULL`, t1).Returns(1)
 
 	// the repeating schedules should have next_fire and last_fire updated
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM schedules_schedule WHERE id = $1 AND next_fire > NOW() AND last_fire < NOW()`, s2).Returns(1)

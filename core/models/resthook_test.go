@@ -23,6 +23,8 @@ func TestResthooks(t *testing.T) {
 											 VALUES(TRUE, NOW(), NOW(), 'https://foo.bar', 1, 1, 30001);`)
 	rt.DB.MustExec(`INSERT INTO api_resthooksubscriber(is_active, created_on, modified_on, target_url, created_by_id, modified_by_id, resthook_id)
 	                                         VALUES(TRUE, NOW(), NOW(), 'https://bar.foo', 1, 1, 30001);`)
+	rt.DB.MustExec(`INSERT INTO api_resthooksubscriber(is_active, deleted_on, created_on, modified_on, target_url, created_by_id, modified_by_id, resthook_id)
+	                                         VALUES(FALSE, NOW(), NOW(), NOW(), 'https://deleted.foo', 1, 1, 30001);`)
 
 	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshResthooks)
 	require.NoError(t, err)
