@@ -1,3 +1,7 @@
+## v26.3.182 (2026-12-07)
+ * Make time span webhook config fields durations and reject bare durations without a unit
+ * Remove unread webhook config fields
+
 ## v26.3.181 (2026-12-07)
  * Match IVR callbacks whose UUID isn't one of our calls by the provider's id
  * Remove mNotify IVR service
