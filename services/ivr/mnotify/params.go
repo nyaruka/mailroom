@@ -50,40 +50,36 @@ func queryParams(r *http.Request) params {
 }
 
 // requestParams gets the parameters of a callback, which the provider documents as being in its URL but also
-// shows as a JSON body, so they're taken from the URL and then from a body as JSON or a form
+// shows as a JSON body, so they're taken from the URL and then from a body as JSON or a form. They're read only
+// once for a request however often they're asked for.
 func requestParams(r *http.Request) params {
+	if parsed, ok := r.Body.(*parsedBody); ok {
+		return parsed.params
+	}
+
+	var body []byte
+	if r.Body != nil && r.Body != http.NoBody {
+		body, _ = io.ReadAll(r.Body)
+		r.Body.Close()
+	}
+
 	ps := queryParams(r)
-	ps.add(bodyParams(r))
+	ps.add(parseBody(body))
 
 	// values aren't consistent in their case either
 	ps[paramAction] = strings.ToLower(strings.TrimSpace(ps[paramAction]))
+
+	r.Body = &parsedBody{Reader: bytes.NewReader(body), params: ps}
 	return ps
 }
 
-// parsedBody is the body of a request that has been read for its parameters, and can still be read
+// parsedBody is the body of a request that has been read for the request's parameters, and can still be read
 type parsedBody struct {
 	io.Reader
-	values map[string]string
+	params params
 }
 
 func (b *parsedBody) Close() error { return nil }
-
-// bodyParams gets the parameters in the body of a callback, reading it only once however often they're asked for
-func bodyParams(r *http.Request) map[string]string {
-	if r.Body == nil || r.Body == http.NoBody {
-		return nil
-	}
-	if parsed, ok := r.Body.(*parsedBody); ok {
-		return parsed.values
-	}
-
-	body, _ := io.ReadAll(r.Body)
-	r.Body.Close()
-
-	parsed := &parsedBody{Reader: bytes.NewReader(body), values: parseBody(body)}
-	r.Body = parsed
-	return parsed.values
-}
 
 func parseBody(body []byte) map[string]string {
 	values := make(map[string]string)
