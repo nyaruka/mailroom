@@ -113,7 +113,7 @@ func TestBulkCampaignTrigger(t *testing.T) {
 	assertvk.HGet(t, vc, "{tallies}:live", msgFiredField, "3")
 
 	// test task when campaign point has been deleted
-	rt.DB.MustExec(`UPDATE campaigns_campaignevent SET is_active = FALSE WHERE id = $1`, testdb.RemindersPoint1.ID)
+	rt.DB.MustExec(`UPDATE campaigns_campaignevent SET deleted_on = NOW() WHERE id = $1`, testdb.RemindersPoint1.ID)
 	models.FlushCache()
 	oa = testdb.Org1.Load(t, rt)
 

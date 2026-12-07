@@ -23,6 +23,10 @@ func TestLoadTriggers(t *testing.T) {
 	// create trigger for other org to ensure it isn't loaded
 	testdb.InsertCatchallTrigger(t, rt, testdb.Org2, testdb.Org2Favorites, nil, nil, nil)
 
+	// create a deleted trigger to ensure it isn't loaded, leaving is_active set so only deleted_on excludes it
+	deletedID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.Favorites, []string{"gone"}, models.MatchFirst, nil, nil, nil)
+	rt.DB.MustExec(`UPDATE triggers_trigger SET deleted_on = NOW() WHERE id = $1`, deletedID)
+
 	tcs := []struct {
 		id               models.TriggerID
 		type_            models.TriggerType

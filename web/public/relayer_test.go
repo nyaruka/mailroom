@@ -362,7 +362,7 @@ func TestRelayerSyncClaimAndReset(t *testing.T) {
 	test.AssertEqualJSON(t, []byte(`{"cmds":[{"cmd":"ack","p_id":9}]}`), jsonx.MustMarshal(resp), "unexpected reset response")
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel WHERE id = $1 AND deleted_on IS NOT NULL`, testdb.AndroidChannel.ID).Returns(1)
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_active = TRUE`, testdb.AndroidChannel.ID).Returns(0)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND deleted_on IS NULL`, testdb.AndroidChannel.ID).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE channel_id = $1 AND is_archived = TRUE`, testdb.AndroidChannel.ID).Returns(1)
 
 	testsuite.AssertBatchTasks(t, rt, testdb.Org1.ID, map[string]int{"interrupt_channel": 1})

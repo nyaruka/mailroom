@@ -41,7 +41,7 @@ func loadResthooks(ctx context.Context, db *sql.DB, orgID OrgID) ([]assets.Resth
 const sqlSelectResthooksByOrg = `
 SELECT ROW_TO_JSON(r) FROM (
       SELECT id, slug, (
-          SELECT ARRAY_AGG(u.target_url) FROM (SELECT rs.target_url FROM api_resthooksubscriber rs WHERE r.id = rs.resthook_id AND rs.is_active = TRUE ORDER BY rs.target_url ASC) u
+          SELECT ARRAY_AGG(u.target_url) FROM (SELECT rs.target_url FROM api_resthooksubscriber rs WHERE r.id = rs.resthook_id AND rs.deleted_on IS NULL ORDER BY rs.target_url ASC) u
         ) subscribers
         FROM api_resthook r
        WHERE r.org_id = $1 AND r.deleted_on IS NULL
@@ -65,10 +65,10 @@ type ResthookUnsubscribe struct {
 
 const sqlUnsubscribeResthooks = `
 UPDATE api_resthooksubscriber
-   SET is_active = FALSE, modified_on = NOW()
+   SET is_active = FALSE, deleted_on = NOW(), modified_on = NOW()
  WHERE id = ANY(
     SELECT s.id 
       FROM api_resthooksubscriber s
       JOIN api_resthook r ON s.resthook_id = r.id, (VALUES(:org_id::int, :slug, :url)) AS u(org_id, slug, url)
-     WHERE s.is_active = TRUE AND r.org_id = u.org_id AND r.slug = u.slug AND s.target_url = u.url
+     WHERE s.deleted_on IS NULL AND r.org_id = u.org_id AND r.slug = u.slug AND s.target_url = u.url
 )`

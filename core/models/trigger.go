@@ -324,7 +324,7 @@ SELECT ROW_TO_JSON(r) FROM (
                FROM triggers_trigger t
     LEFT OUTER JOIN triggers_trigger_groups ig ON t.id = ig.trigger_id
     LEFT OUTER JOIN triggers_trigger_exclude_groups eg ON t.id = eg.trigger_id
-              WHERE t.org_id = $1 AND t.is_active = TRUE AND t.is_archived = FALSE AND t.trigger_type != 'S'
+              WHERE t.org_id = $1 AND t.deleted_on IS NULL AND t.is_archived = FALSE AND t.trigger_type != 'S'
            GROUP BY t.id
 ) r;`
 
