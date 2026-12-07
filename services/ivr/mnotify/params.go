@@ -60,29 +60,17 @@ func requestParams(r *http.Request) params {
 	return ps
 }
 
-// parsedBody is the body of a request that has been read for its parameters, and can still be read
-type parsedBody struct {
-	io.Reader
-	values map[string]string
-}
-
-func (b *parsedBody) Close() error { return nil }
-
-// bodyParams gets the parameters in the body of a callback, reading it only once however often they're asked for
+// bodyParams gets the parameters in the body of a callback, leaving the body to be read again
 func bodyParams(r *http.Request) map[string]string {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
-	if parsed, ok := r.Body.(*parsedBody); ok {
-		return parsed.values
-	}
 
 	body, _ := io.ReadAll(r.Body)
 	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
 
-	parsed := &parsedBody{Reader: bytes.NewReader(body), values: parseBody(body)}
-	r.Body = parsed
-	return parsed.values
+	return parseBody(body)
 }
 
 func parseBody(body []byte) map[string]string {
