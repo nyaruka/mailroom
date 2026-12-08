@@ -1,3 +1,6 @@
+## v26.3.184 (2026-12-08)
+ * Stop writing is_active on triggers, campaign events and resthook subscribers
+
 ## v26.3.183 (2026-12-07)
  * Read deleted_on for triggers, campaign events and resthook subscribers and write it on soft delete
 
