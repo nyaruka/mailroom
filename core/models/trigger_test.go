@@ -145,6 +145,7 @@ func TestFindMatchingMsgTrigger(t *testing.T) {
 	joinID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.Favorites, []string{"join"}, models.MatchFirst, nil, nil, nil)
 	joinTwilioOnlyID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.Favorites, []string{"join"}, models.MatchFirst, nil, nil, testdb.TwilioChannel)
 	startTwilioOnlyID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.Favorites, []string{"start"}, models.MatchFirst, nil, nil, testdb.TwilioChannel)
+	phraseID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.Favorites, []string{"red red fox", "blue bird"}, models.MatchPhrase, nil, nil, nil)
 	resistID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.SingleMessage, []string{"resist"}, models.MatchOnly, nil, nil, nil)
 	resistTwilioOnlyID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.SingleMessage, []string{"resist"}, models.MatchOnly, nil, nil, testdb.TwilioChannel)
 	emojiID := testdb.InsertKeywordTrigger(t, rt, testdb.Org1, testdb.PickANumber, []string{"👍"}, models.MatchFirst, nil, nil, nil)
@@ -181,6 +182,12 @@ func TestFindMatchingMsgTrigger(t *testing.T) {
 		{"JOIN", twilioChannel, ann, joinTwilioOnlyID, "join"},
 		{"JOIN", facebookChannel, ann, joinID, "join"},
 		{"join this", nil, ann, joinID, "join"},
+		{"Please send a RED red fox!", nil, cat, phraseID, "red red fox"},
+		{"red red red fox", nil, cat, phraseID, "red red fox"},
+		{"a blue   bird, please", nil, cat, phraseID, "blue bird"},
+		{"a blue song bird", nil, cat, othersAllID, ""},
+		{"a blue birdhouse", nil, cat, othersAllID, ""},
+		{"bird blue", nil, cat, othersAllID, ""},
 		{"resist", nil, cat, resistID, "resist"},
 		{"resist", twilioChannel, cat, resistTwilioOnlyID, "resist"},
 		{"resist", nil, bob, doctorsID, "resist"},
@@ -204,6 +211,9 @@ func TestFindMatchingMsgTrigger(t *testing.T) {
 
 		assertTrigger(t, tc.expectedTriggerID, trigger, "trigger mismatch for %s sending '%s'", tc.contact.Name(), tc.text)
 		assert.Equal(t, tc.expectedKeyword, keyword, "keyword mismatch for %s sending '%s'", tc.contact.Name(), tc.text)
+		if tc.expectedTriggerID == phraseID {
+			assert.EqualValues(t, "contains_phrase", trigger.KeywordMatchType())
+		}
 	}
 }
 
