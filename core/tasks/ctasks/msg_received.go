@@ -98,7 +98,7 @@ func (t *MsgReceived) perform(ctx context.Context, rt *runtime.Runtime, oa *mode
 	}
 
 	msgIn := core.NewMsgIn(t.URN, channel.Reference(), t.Text, availableAttachments, string(t.MsgExternalID), t.Payload)
-	msgEvent := events.NewMsgReceived(msgIn, ticketUUID)
+	msgEvent := events.NewMsgReceived(msgIn, ticketUUID, "")
 	msgEvent.UUID_ = t.MsgUUID
 
 	// build our engine contact

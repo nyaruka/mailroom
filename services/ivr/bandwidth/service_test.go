@@ -44,43 +44,43 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg, no text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", ""), ""),
 			},
 			expected: `<Response><SpeakSentence locale="en_US">Hi there</SpeakSentence><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg, supported text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "eng-GB")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "eng-GB"), ""),
 			},
 			expected: `<Response><SpeakSentence locale="en_GB">Hi there</SpeakSentence><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg, unsupported text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Amakuru", "", "kin")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Amakuru", "", "kin"), ""),
 			},
 			expected: `<Response><SpeakSentence locale="en_US">Amakuru</SpeakSentence><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg with audio attachment, text language ignored
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "/recordings/foo.wav", "eng-US")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "/recordings/foo.wav", "eng-US"), ""),
 			},
 			expected: `<Response><PlayAudio>https://mailroom.io/recordings/foo.wav</PlayAudio><Hangup></Hangup></Response>`,
 		},
 		{
 			// 2 ivr msgs
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", "")),
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", ""), ""),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", ""), ""),
 			},
 			expected: `<Response><SpeakSentence locale="en_US">hello world</SpeakSentence><SpeakSentence locale="en_US">goodbye</SpeakSentence><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg followed by wait for digits
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewFixedDigits(1)),
 			},
 			expected: `<Response><Gather maxDigits="1" interDigitTimeout="30" gatherUrl="http://temba.io/resume?session=1&amp;wait_type=gather"><SpeakSentence locale="en_US">enter a number</SpeakSentence></Gather><Redirect redirectUrl="http://temba.io/resume?session=1&amp;wait_type=gather&amp;timeout=true"></Redirect></Response>`,
@@ -88,7 +88,7 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg followed by wait for terminated digits
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewTerminatedDigits("#")),
 			},
 			expected: `<Response><Gather terminatingDigits="#" interDigitTimeout="30" gatherUrl="http://temba.io/resume?session=1&amp;wait_type=gather"><SpeakSentence locale="en_US">enter a number, then press #</SpeakSentence></Gather><Redirect redirectUrl="http://temba.io/resume?session=1&amp;wait_type=gather&amp;timeout=true"></Redirect></Response>`,
@@ -96,7 +96,7 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg followed by wait for recording
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewAudio()),
 			},
 			expected: `<Response><SpeakSentence locale="en_US">say something</SpeakSentence><Record recordCompleteUrl="http://temba.io/resume?session=1&amp;wait_type=record" maxDuration="600"></Record><Redirect redirectUrl="http://temba.io/resume?session=1&amp;wait_type=record&amp;empty=true"></Redirect></Response>`,

@@ -67,6 +67,7 @@
                 "SK": "evt#01969b47-3c33-76f8-aac5-d9d0ae409dbe",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:31:00.123456789Z",
                     "msg": {
                         "channel": {
@@ -113,6 +114,7 @@
                 "SK": "evt#01969b47-ad7b-76f8-87c7-10f327cbfde2",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:31:29.123456789Z",
                     "msg": {
                         "channel": {
@@ -167,6 +169,7 @@
                 "SK": "evt#01969b47-e813-76f8-b4dd-bb13b355a627",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:31:45.123456789Z",
                     "msg": {
                         "channel": {
@@ -184,6 +187,7 @@
                 "SK": "evt#01969b48-130b-76f8-aab8-757fffa552e6",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:31:55.123456789Z",
                     "msg": {
                         "channel": {
@@ -234,6 +238,7 @@
                 "SK": "evt#01969b48-595b-76f8-a851-494c098c6807",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:32:14.123456789Z",
                     "msg": {
                         "channel": {
@@ -251,6 +256,7 @@
                 "SK": "evt#01969b48-8453-76f8-bc1e-a15dedcb8e98",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:32:24.123456789Z",
                     "msg": {
                         "channel": {
@@ -310,6 +316,7 @@
                 "SK": "evt#01969b48-caa3-76f8-8e47-34e3393ba6d0",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:32:43.123456789Z",
                     "msg": {
                         "channel": {
@@ -327,6 +334,7 @@
                 "SK": "evt#01969b48-f59b-76f8-9170-73aa5f656389",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:32:53.123456789Z",
                     "msg": {
                         "channel": {
@@ -378,6 +386,7 @@
                 "SK": "evt#01969b49-66e3-76f8-a014-bfd905bd3906",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:33:22.123456789Z",
                     "msg": {
                         "channel": {
@@ -396,6 +405,7 @@
                 "SK": "evt#01969b49-7683-76f8-9455-dca0efc034b0",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:33:26.123456789Z",
                     "msg": {
                         "channel": {
@@ -438,6 +448,7 @@
                 "SK": "evt#01969b49-c88b-76f8-ac2d-fa7a34e99132",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-190b-76f8-92ed-42cbd11a03fd",
                     "created_on": "2025-05-04T12:33:47.123456789Z",
                     "msg": {
                         "channel": {
@@ -547,6 +558,7 @@
                 "SK": "evt#01969b4a-3dbb-76f8-bbab-41ae7be90048",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-2c93-76f8-b774-0a98171a0712",
                     "created_on": "2025-05-04T12:34:17.123456789Z",
                     "msg": {
                         "channel": {
@@ -585,6 +597,7 @@
                 "SK": "evt#01969b4a-8023-76f8-92e7-6bb1f58ce1eb",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-2c93-76f8-b774-0a98171a0712",
                     "created_on": "2025-05-04T12:34:35.123456789Z",
                     "msg": {
                         "channel": {
@@ -602,6 +615,7 @@
                 "SK": "evt#01969b4a-af03-76f8-91f5-a92c2231e811",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b47-2c93-76f8-b774-0a98171a0712",
                     "created_on": "2025-05-04T12:34:46.123456789Z",
                     "msg": {
                         "channel": {
@@ -731,6 +745,7 @@
                 "SK": "evt#01969b4b-5ecb-76f8-bf5f-e2c414a53431",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b4b-204b-76f8-809a-c6ff6fcaed38",
                     "created_on": "2025-05-04T12:35:31.123456789Z",
                     "msg": {
                         "channel": {
@@ -774,6 +789,7 @@
                 "SK": "evt#01969b4b-aceb-76f8-a0ef-929154b7d563",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b4b-204b-76f8-809a-c6ff6fcaed38",
                     "created_on": "2025-05-04T12:35:52.123456789Z",
                     "msg": {
                         "channel": {
@@ -791,6 +807,7 @@
                 "SK": "evt#01969b4b-dbcb-76f8-9420-7dfb872f758a",
                 "OrgID": 1,
                 "Data": {
+                    "call_uuid": "01969b4b-204b-76f8-809a-c6ff6fcaed38",
                     "created_on": "2025-05-04T12:36:03.123456789Z",
                     "msg": {
                         "channel": {

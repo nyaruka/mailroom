@@ -77,46 +77,46 @@ func TestResponseForSprint(t *testing.T) {
 	}{
 		{ // 0
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", ""), ""),
 			},
 			`[{"action":"talk","text":"hello world"}]`,
 		},
 		{ // 1
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "/recordings/foo.wav", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "/recordings/foo.wav", ""), ""),
 			},
 			`[{"action":"stream","streamUrl":["/recordings/foo.wav"]}]`,
 		},
 		{ // 2
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "https://temba.io/recordings/foo.wav", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "https://temba.io/recordings/foo.wav", ""), ""),
 			},
 			`[{"action":"stream","streamUrl":["https://temba.io/recordings/foo.wav"]}]`,
 		},
 		{ // 3
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", "")),
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", ""), ""),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", ""), ""),
 			},
 			`[{"action":"talk","text":"hello world"},{"action":"talk","text":"goodbye"}]`,
 		},
 		{ // 4
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewFixedDigits(1)),
 			},
 			`[{"action":"talk","text":"enter a number","bargeIn":true},{"action":"input","maxDigits":1,"submitOnHash":true,"timeOut":30,"eventUrl":["http://temba.io/resume?session=1\u0026wait_type=gather\u0026sig=4Yil1wUntXd%2F7AQx%2Bt0rkwihx%2Fg%3D"],"eventMethod":"POST"}]`,
 		},
 		{ // 5
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewTerminatedDigits("#")),
 			},
 			`[{"action":"talk","text":"enter a number, then press #","bargeIn":true},{"action":"input","maxDigits":20,"submitOnHash":true,"timeOut":30,"eventUrl":["http://temba.io/resume?session=1\u0026wait_type=gather\u0026sig=4Yil1wUntXd%2F7AQx%2Bt0rkwihx%2Fg%3D"],"eventMethod":"POST"}]`,
 		},
 		{ // 6
 			[]events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewAudio()),
 			},
 			`[{"action":"talk","text":"say something"},{"action":"record","endOnKey":"#","timeOut":600,"endOnSilence":5,"eventUrl":["http://temba.io/resume?session=1\u0026wait_type=recording_url\u0026recording_uuid=9e1d65f5-a4b2-40e2-a17f-8c61801ecd9c\u0026sig=SYVB5Lt%2Fs%2FYsbLBSD996EVtOrF4%3D"],"eventMethod":"POST"},{"action":"input","submitOnHash":true,"timeOut":1,"eventUrl":["http://temba.io/resume?session=1\u0026wait_type=record\u0026recording_uuid=9e1d65f5-a4b2-40e2-a17f-8c61801ecd9c\u0026sig=saarxK179hHX0OPqmVompOOfoXY%3D"],"eventMethod":"POST"}]`,
