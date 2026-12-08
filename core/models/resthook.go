@@ -65,7 +65,7 @@ type ResthookUnsubscribe struct {
 
 const sqlUnsubscribeResthooks = `
 UPDATE api_resthooksubscriber
-   SET is_active = FALSE, deleted_on = NOW(), modified_on = NOW()
+   SET deleted_on = NOW(), modified_on = NOW()
  WHERE id = ANY(
     SELECT s.id 
       FROM api_resthooksubscriber s
