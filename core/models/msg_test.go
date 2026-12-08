@@ -968,7 +968,7 @@ func TestNewIVRMessages(t *testing.T) {
 	flow := testdb.Favorites.Load(t, rt, oa)
 
 	flowOut := core.NewIVRMsgOut(testdb.Ann.URN, vonage.Reference(), "Hello", "http://example.com/hi.mp3", "eng-US")
-	eventOut := events.NewIVRCreated(flowOut)
+	eventOut := events.NewIVRCreated(flowOut, "")
 	dbOut := models.NewOutgoingIVR(rt.Config, testdb.Org1.ID, call, flow, eventOut)
 
 	assert.Equal(t, eventOut.UUID(), dbOut.UUID())
@@ -987,7 +987,7 @@ func TestNewIVRMessages(t *testing.T) {
 		Columns(map[string]any{"text": "Hello", "status": "W", "folder": "S", "msg_type": "V", "flow_id": testdb.Favorites.ID})
 
 	flowIn := core.NewMsgIn(testdb.Ann.URN, vonage.Reference(), "1", nil, "", nil)
-	eventIn := events.NewMsgReceived(flowIn, "")
+	eventIn := events.NewMsgReceived(flowIn, "", "")
 	dbIn := models.NewIncomingIVR(rt.Config, testdb.Org1.ID, call, flow, eventIn)
 
 	assert.Equal(t, eventIn.UUID(), dbIn.UUID())

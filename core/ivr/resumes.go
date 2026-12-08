@@ -102,7 +102,7 @@ func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 	}
 
 	msgIn := core.NewMsgIn(urn, channel.Reference(), resume.Input, attachments, "", nil)
-	msgEvt := events.NewMsgReceived(msgIn, "")
+	msgEvt := events.NewMsgReceived(msgIn, "", call.UUID())
 	msgEvt.UUID_ = msgUUID
 
 	// we currently model timeouts as empty messages.. if we have one of those, don't save it

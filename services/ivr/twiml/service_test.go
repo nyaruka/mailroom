@@ -46,43 +46,43 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg, no text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", ""), ""),
 			},
 			expected: `<Response><Say language="en-US">Hi there</Say><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg, supported text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "eng-GB")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "", "eng-GB"), ""),
 			},
 			expected: `<Response><Say language="en-GB">Hi there</Say><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg, unsupported text language specified
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Amakuru", "", "kin")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Amakuru", "", "kin"), ""),
 			},
 			expected: `<Response><Say language="en-US">Amakuru</Say><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg with audio attachment, text language ignored
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "/recordings/foo.wav", "eng-US")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "Hi there", "/recordings/foo.wav", "eng-US"), ""),
 			},
 			expected: `<Response><Play>https://mailroom.io/recordings/foo.wav</Play><Hangup></Hangup></Response>`,
 		},
 		{
 			// 2 ivr msgs
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", "")),
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "hello world", "", ""), ""),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "goodbye", "", ""), ""),
 			},
 			expected: `<Response><Say language="en-US">hello world</Say><Say language="en-US">goodbye</Say><Hangup></Hangup></Response>`,
 		},
 		{
 			// ivr msg followed by wait for digits
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewFixedDigits(1)),
 			},
 			expected: `<Response><Gather numDigits="1" timeout="30" action="http://temba.io/resume?session=1&amp;wait_type=gather"><Say language="en-US">enter a number</Say></Gather><Redirect>http://temba.io/resume?session=1&amp;wait_type=gather&amp;timeout=true</Redirect></Response>`,
@@ -90,7 +90,7 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg followed by wait for terminated digits
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "enter a number, then press #", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewTerminatedDigits("#")),
 			},
 			expected: `<Response><Gather finishOnKey="#" timeout="30" action="http://temba.io/resume?session=1&amp;wait_type=gather"><Say language="en-US">enter a number, then press #</Say></Gather><Redirect>http://temba.io/resume?session=1&amp;wait_type=gather&amp;timeout=true</Redirect></Response>`,
@@ -98,7 +98,7 @@ func TestResponseForSprint(t *testing.T) {
 		{
 			// ivr msg followed by wait for recording
 			events: []events.Event{
-				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", "")),
+				events.NewIVRCreated(core.NewIVRMsgOut(urn, channelRef, "say something", "", ""), ""),
 				events.NewMsgWait(nil, expiresOn, hints.NewAudio()),
 			},
 			expected: `<Response><Say language="en-US">say something</Say><Record action="http://temba.io/resume?session=1&amp;wait_type=record" maxLength="600"></Record><Redirect>http://temba.io/resume?session=1&amp;wait_type=record&amp;empty=true</Redirect></Response>`,

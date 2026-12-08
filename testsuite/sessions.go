@@ -62,7 +62,7 @@ func ResumeSession(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, c *t
 		r = typed
 	case string:
 		msg := core.NewMsgIn(c.URN, nil, typed, nil, "", nil)
-		r = resumes.NewMsg(events.NewMsgReceived(msg, ""))
+		r = resumes.NewMsg(events.NewMsgReceived(msg, "", ""))
 	default:
 		panic("invalid resume type")
 	}
