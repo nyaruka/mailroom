@@ -247,7 +247,7 @@ func ReleaseAndroidChannel(ctx context.Context, db *sqlx.DB, ch *AndroidChannel)
 
 	// archive and release the channel's triggers, the same pair of changes the UI makes
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE triggers_trigger SET is_archived = TRUE, is_active = FALSE, deleted_on = NOW(), schedule_id = NULL, modified_on = NOW() WHERE channel_id = $1 AND deleted_on IS NULL`, ch.ID,
+		`UPDATE triggers_trigger SET is_archived = TRUE, deleted_on = NOW(), schedule_id = NULL, modified_on = NOW() WHERE channel_id = $1 AND deleted_on IS NULL`, ch.ID,
 	); err != nil {
 		return fmt.Errorf("error releasing channel triggers: %w", err)
 	}

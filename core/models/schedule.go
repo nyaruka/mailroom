@@ -159,7 +159,7 @@ func (s *Schedule) DeleteWithTarget(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("error deactivating scheduled broadcast: %w", err)
 		}
 	} else if s.Trigger != nil {
-		if _, err := tx.ExecContext(ctx, `UPDATE triggers_trigger SET is_active = FALSE, deleted_on = NOW(), schedule_id = NULL WHERE id = $1`, s.Trigger.ID()); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE triggers_trigger SET deleted_on = NOW(), schedule_id = NULL WHERE id = $1`, s.Trigger.ID()); err != nil {
 			return fmt.Errorf("error deactivating scheduled trigger: %w", err)
 		}
 	}
