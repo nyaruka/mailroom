@@ -1,3 +1,8 @@
+## v26.3.185 (2026-12-08)
+ * Update to goflow v0.305.0 and reference the call on messages received during it
+ * Update dependencies
+ * Stop setting is_active in test data for triggers, campaign events and resthook subscribers and regenerate test dump
+
 ## v26.3.184 (2026-12-08)
  * Stop writing is_active on triggers, campaign events and resthook subscribers
 
