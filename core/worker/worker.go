@@ -10,7 +10,6 @@ import (
 	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 )
 
 // tasks' leases are only extended for this long so that hung tasks eventually release their slots - it's set above the
@@ -25,14 +24,14 @@ var queueOpTimeout = 15 * time.Second
 type Foreman struct {
 	rt               *runtime.Runtime
 	wg               *sync.WaitGroup
-	queue            queues.Fair
+	queue            runtime.TaskQueue
 	workers          []*Worker
 	availableWorkers chan *Worker
 	quit             chan bool
 }
 
 // NewForeman creates a new Foreman for the passed in server with the number of max workers
-func NewForeman(rt *runtime.Runtime, q queues.Fair, maxWorkers int) *Foreman {
+func NewForeman(rt *runtime.Runtime, q runtime.TaskQueue, maxWorkers int) *Foreman {
 	foreman := &Foreman{
 		rt:               rt,
 		wg:               &sync.WaitGroup{},
@@ -102,7 +101,7 @@ func (f *Foreman) Assign() {
 		// otherwise, grab the next task and assign it to a worker
 		case worker := <-f.availableWorkers:
 			// see if we have a task to work on
-			var task *queues.Task
+			var task *runtime.QueuedTask
 			err := f.withQueue(func(ctx context.Context, vc valkey.Conn) (err error) {
 				task, err = f.queue.Pop(ctx, vc)
 				return err
@@ -148,7 +147,7 @@ func (f *Foreman) withQueue(fn func(context.Context, valkey.Conn) error) error {
 type Worker struct {
 	foreman *Foreman
 	id      string
-	job     chan *queues.Task
+	job     chan *runtime.QueuedTask
 }
 
 // NewWorker creates a new worker responsible for working on events
@@ -156,7 +155,7 @@ func NewWorker(foreman *Foreman, id string) *Worker {
 	return &Worker{
 		foreman: foreman,
 		id:      id,
-		job:     make(chan *queues.Task, 1),
+		job:     make(chan *runtime.QueuedTask, 1),
 	}
 }
 
@@ -193,7 +192,7 @@ func (w *Worker) Stop() {
 	close(w.job)
 }
 
-func (w *Worker) handleTask(task *queues.Task) {
+func (w *Worker) handleTask(task *runtime.QueuedTask) {
 	log := slog.With("worker", w.id, "org", task.OwnerID, "task_id", task.ID, "task_type", task.Type)
 
 	defer func() {
@@ -227,7 +226,7 @@ func (w *Worker) handleTask(task *queues.Task) {
 }
 
 // extendLease periodically extends the given task's lease until the returned stop function is called
-func (w *Worker) extendLease(log *slog.Logger, task *queues.Task) func() {
+func (w *Worker) extendLease(log *slog.Logger, task *runtime.QueuedTask) func() {
 	stop, stopped := make(chan struct{}), make(chan struct{})
 
 	go func() {

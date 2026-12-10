@@ -12,6 +12,7 @@ import (
 	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/jsonx"
+	gqueues "github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/mailroom/v26/core/crons"
@@ -21,7 +22,6 @@ import (
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,13 +49,13 @@ func TestFireContacts(t *testing.T) {
 	assert.Equal(t, map[string]any{"wait_timeouts": 2, "wait_expires": 2, "session_expires": 1, "campaign_points": 1, "ticket_closes": 0}, res)
 
 	// should have created 4 tasks in throttled queue.. unfortunately order is not guaranteed so we sort them
-	var ts []*queues.Task
+	var ts []*runtime.QueuedTask
 	for range 4 {
 		task, err := rt.Queues.Throttled.Pop(ctx, vc)
 		assert.NoError(t, err)
 		ts = append(ts, task)
 	}
-	slices.SortFunc(ts, func(a, b *queues.Task) int {
+	slices.SortFunc(ts, func(a, b *runtime.QueuedTask) int {
 		return cmp.Or(cmp.Compare(a.OwnerID, b.OwnerID), cmp.Compare(a.Type, b.Type))
 	})
 
@@ -165,7 +165,7 @@ func TestFireContactsCampaignBatching(t *testing.T) {
 	assert.Equal(t, map[string]any{"wait_timeouts": 0, "wait_expires": 0, "session_expires": 0, "campaign_points": 8, "ticket_closes": 0}, res)
 
 	// pop all tasks from throttled queue
-	var ts []*queues.Task
+	var ts []*runtime.QueuedTask
 	for {
 		task, err := rt.Queues.Throttled.Pop(ctx, vc)
 		assert.NoError(t, err)
@@ -178,7 +178,7 @@ func TestFireContactsCampaignBatching(t *testing.T) {
 	// flow fires (4 contacts, batch size 2) => 2 tasks, message fires (4 contacts, no sub-batching) => 1 task
 	assert.Len(t, ts, 3)
 
-	slices.SortFunc(ts, func(a, b *queues.Task) int {
+	slices.SortFunc(ts, func(a, b *runtime.QueuedTask) int {
 		da, db := &tasks.BulkCampaignTrigger{}, &tasks.BulkCampaignTrigger{}
 		jsonx.MustUnmarshal(a.Task, da)
 		jsonx.MustUnmarshal(b.Task, db)
@@ -270,10 +270,10 @@ func TestFireContactsDeleteFails(t *testing.T) {
 }
 
 type failingQueue struct {
-	queues.Fair
+	runtime.TaskQueue
 }
 
-func (q *failingQueue) Push(ctx context.Context, vc valkey.Conn, taskType string, ownerID int, task any, priority bool) (queues.TaskID, error) {
+func (q *failingQueue) Push(ctx context.Context, vc valkey.Conn, taskType string, ownerID int, task any, priority bool) (gqueues.TaskID, error) {
 	return "", errors.New("boom")
 }
 
