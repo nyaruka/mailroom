@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,8 +44,9 @@ const (
 
 // match type constants
 const (
-	MatchFirst MatchType = "F"
-	MatchOnly  MatchType = "O"
+	MatchFirst  MatchType = "F"
+	MatchOnly   MatchType = "O"
+	MatchPhrase MatchType = "P"
 )
 
 // NilTriggerID is the nil value for trigger IDs
@@ -82,10 +84,14 @@ func (t *Trigger) IncludeGroupIDs() []GroupID { return t.t.IncludeGroupIDs }
 func (t *Trigger) ExcludeGroupIDs() []GroupID { return t.t.ExcludeGroupIDs }
 func (t *Trigger) ContactIDs() []ContactID    { return t.t.ContactIDs }
 func (t *Trigger) KeywordMatchType() triggers.KeywordMatchType {
-	if t.t.MatchType == MatchFirst {
+	switch t.t.MatchType {
+	case MatchFirst:
 		return triggers.KeywordMatchTypeFirstWord
+	case MatchPhrase:
+		return "contains_phrase"
+	default:
+		return triggers.KeywordMatchTypeOnlyWord
 	}
-	return triggers.KeywordMatchTypeOnlyWord
 }
 
 func (t *Trigger) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &t.t) }
@@ -122,23 +128,15 @@ func loadTriggers(ctx context.Context, db *sql.DB, orgID OrgID) ([]*Trigger, err
 
 // FindMatchingMsgTrigger finds the best match trigger for an incoming message from the given contact
 func FindMatchingMsgTrigger(oa *OrgAssets, channel *Channel, contact *core.Contact, text string) (*Trigger, string) {
-	// determine our message keyword
 	words := utils.TokenizeString(text)
-	keyword := ""
-	only := false
-	if len(words) > 0 {
-		// our keyword is our first word
-		keyword = words[0]
-		only = len(words) == 1
-	}
+	env := oa.Env()
 
 	// for each candidate trigger, the keyword that matched
 	candidateKeywords := make(map[*Trigger]string, 10)
 
 	candidates := findTriggerCandidates(oa, KeywordTriggerType, func(t *Trigger) bool {
 		for _, k := range t.Keywords() {
-			m := envs.CollateEquals(oa.Env(), k, keyword) && (t.MatchType() == MatchFirst || (t.MatchType() == MatchOnly && only))
-			if m {
+			if matchesKeyword(env, words, k, t.MatchType()) {
 				candidateKeywords[t] = k
 				return true
 			}
@@ -155,6 +153,28 @@ func FindMatchingMsgTrigger(oa *OrgAssets, channel *Channel, contact *core.Conta
 	candidates = findTriggerCandidates(oa, CatchallTriggerType, nil)
 
 	return findBestTriggerMatch(candidates, channel, contact), ""
+}
+
+func matchesKeyword(env envs.Environment, words []string, keyword string, matchType MatchType) bool {
+	switch matchType {
+	case MatchFirst:
+		return len(words) > 0 && envs.CollateEquals(env, keyword, words[0])
+	case MatchOnly:
+		return len(words) == 1 && envs.CollateEquals(env, keyword, words[0])
+	case MatchPhrase:
+		phrase := utils.TokenizeString(keyword)
+		if len(phrase) == 0 {
+			return false
+		}
+		for start := 0; start+len(phrase) <= len(words); start++ {
+			if slices.EqualFunc(phrase, words[start:start+len(phrase)], func(a, b string) bool {
+				return envs.CollateEquals(env, a, b)
+			}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // FindMatchingIncomingCallTrigger finds the best match trigger for incoming calls
