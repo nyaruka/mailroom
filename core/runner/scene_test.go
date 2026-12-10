@@ -899,10 +899,10 @@ func assertFlowRunsStartedTallies(t *testing.T, rt *runtime.Runtime, flowID mode
 
 	expectedByScope := make(map[string]any, len(expected))
 	for day, count := range expected {
-		expectedByScope["runs:started:"+day] = int64(count)
+		expectedByScope["runs:started@"+day] = int64(count)
 	}
 
-	assertdb.Query(t, rt.DB, `SELECT scope, count FROM flows_flowtally WHERE flow_id = $1 AND scope LIKE 'runs:started:%'`, flowID).Map(expectedByScope)
+	assertdb.Query(t, rt.DB, `SELECT scope, count FROM flows_flowtally WHERE flow_id = $1 AND scope LIKE 'runs:started@%'`, flowID).Map(expectedByScope)
 }
 
 func assertFlowResultCounts(t *testing.T, rt *runtime.Runtime, flowID models.FlowID, expected map[string]int) {

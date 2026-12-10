@@ -151,7 +151,7 @@ func FlowRunTallies(runs []flows.Run, priorStatuses map[core.RunUUID]core.RunSta
 		if existed {
 			amounts[FlowTallyField(flowID, FlowStatusTallyScope(runStatusMap[prior]))]--
 		} else {
-			amounts[FlowTallyField(flowID, flowRunsStartedScope+fr.CreatedOn().UTC().Format(time.DateOnly))]++
+			amounts[FlowTallyField(flowID, datedTallyScope(flowRunsStartedScope, fr.CreatedOn()))]++
 		}
 		amounts[FlowTallyField(flowID, FlowStatusTallyScope(runStatusMap[fr.Status()]))]++
 	}

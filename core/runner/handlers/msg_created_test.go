@@ -47,7 +47,7 @@ func TestMsgCreated(t *testing.T) {
 	assertvk.HGetAll(t, vc, "{tallies}:live", map[string]string{
 		"F10000|msgsin:date:2025-05-04":                              "1",
 		"F10000|msgsin:hour:12":                                      "1",
-		"F10000|runs:started:2025-05-04":                             "4",
+		"F10000|runs:started@2025-05-04":                             "4",
 		"F10000|status:C":                                            "4",
 		"F10000|segment:IbpFcIRuQUOn68xMyew-ay3O7wbmaUvciT9kIuU16ow": "1",
 		"F10000|segment:Wa2EgRMyRFeyDOPLYgPgKcfpHkdkjENzs6W52sR2d0A": "1",
