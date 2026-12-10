@@ -270,7 +270,7 @@ func TestSendBroadcastTask(t *testing.T) {
 			expressions:     true,
 			contactIDs:      []models.ContactID{testdb.Ann.ID},
 			exclusions:      models.NoExclusions,
-			createdByID:     testdb.Agent.ID,
+			createdByID:     testdb.Operator.ID,
 			queue:           rt.Queues.Realtime,
 			expectedBatches: 1,
 			expectedMsgs:    map[string]int{"hi Ann from TextIt goflow URN: tel:+12065550100 Gender: F": 1},

@@ -20,7 +20,7 @@ func TestTicketAssigneeChanged(t *testing.T) {
 	testdb.InsertOpenTicket(t, rt, "01992f54-5ab6-725e-be9c-0c6407efd755", testdb.Org1, testdb.Bob, testdb.DefaultTopic, openedOn, testdb.Admin)
 
 	oa := testdb.Org1.Load(t, rt)
-	agent := oa.SessionAssets().Users().Get(testdb.Agent.UUID)
+	agent := oa.SessionAssets().Users().Get(testdb.Operator.UUID)
 
 	subscribeTickets(t, rt)
 

@@ -31,7 +31,7 @@ func TestLoadUsers(t *testing.T) {
 		team  *models.Team
 	}{
 		{id: testdb.Admin.ID, uuid: testdb.Admin.UUID, email: "admin1@textit.com", name: "Andy Admin", role: models.UserRoleAdministrator, team: nil},
-		{id: testdb.Agent.ID, uuid: testdb.Agent.UUID, email: "agent1@textit.com", name: "Ann D'Agent", role: models.UserRoleAgent, team: partners},
+		{id: testdb.Operator.ID, uuid: testdb.Operator.UUID, email: "agent1@textit.com", name: "Ann D'Agent", role: models.UserRoleOperator, team: partners},
 		{id: testdb.Editor.ID, uuid: testdb.Editor.UUID, email: "editor1@textit.com", name: "Ed McEditor", role: models.UserRoleEditor, team: nil},
 	}
 

@@ -29,7 +29,7 @@ type UserRole string
 const (
 	UserRoleAdministrator UserRole = "A"
 	UserRoleEditor        UserRole = "E"
-	UserRoleAgent         UserRole = "T"
+	UserRoleOperator      UserRole = "T"
 )
 
 // User is our type for a user asset

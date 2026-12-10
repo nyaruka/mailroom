@@ -121,7 +121,7 @@ func TestUpdateTickets(t *testing.T) {
 	assertTicket(ticket2, map[string]any{"status": "O", "assignee_id": nil, "topic_id": testdb.SalesTopic.ID})
 	assertTicket(ticket3, map[string]any{"status": "O", "assignee_id": testdb.Admin.ID, "topic_id": testdb.DefaultTopic.ID})
 
-	ticket1.AssigneeID = testdb.Agent.ID
+	ticket1.AssigneeID = testdb.Operator.ID
 	ticket2.TopicID = testdb.SupportTopic.ID
 	ticket3.Status = models.TicketStatusClosed
 	ticket3.AssigneeID = models.NilUserID
@@ -132,7 +132,7 @@ func TestUpdateTickets(t *testing.T) {
 	err = models.UpdateTickets(ctx, rt.DB, []*models.Ticket{ticket1, ticket2, ticket3})
 	assert.NoError(t, err)
 
-	assertTicket(ticket1, map[string]any{"status": "C", "assignee_id": testdb.Agent.ID, "topic_id": testdb.SalesTopic.ID})
+	assertTicket(ticket1, map[string]any{"status": "C", "assignee_id": testdb.Operator.ID, "topic_id": testdb.SalesTopic.ID})
 	assertTicket(ticket2, map[string]any{"status": "O", "assignee_id": nil, "topic_id": testdb.SupportTopic.ID})
 	assertTicket(ticket3, map[string]any{"status": "C", "assignee_id": nil, "topic_id": testdb.DefaultTopic.ID})
 }
@@ -150,7 +150,7 @@ func TestTicketRecordReply(t *testing.T) {
 
 	modelTicket := ticket.Load(t, rt, testdb.Org1)
 
-	tallies, err := models.RecordTicketReply(ctx, rt.DB, oa, modelTicket, testdb.Agent.ID, repliedOn)
+	tallies, err := models.RecordTicketReply(ctx, rt.DB, oa, modelTicket, testdb.Operator.ID, repliedOn)
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]int64{
 		"O1|tickets/teamreplies:10001@2022-05-18": 1,
@@ -173,7 +173,7 @@ func TestTicketRecordReply(t *testing.T) {
 	repliedAgainOn := time.Date(2022, 5, 18, 15, 5, 0, 0, time.UTC)
 
 	// if we call it again, it won't change replied_on again but it will update last_activity_on
-	tallies, err = models.RecordTicketReply(ctx, rt.DB, oa, modelTicket, testdb.Agent.ID, repliedAgainOn)
+	tallies, err = models.RecordTicketReply(ctx, rt.DB, oa, modelTicket, testdb.Operator.ID, repliedAgainOn)
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]int64{
 		"O1|tickets/teamreplies:10001@2022-05-18": 1,
