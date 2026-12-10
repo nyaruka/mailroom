@@ -511,6 +511,8 @@ func TestSessionFailedStart(t *testing.T) {
 
 	assertFlowStatusTallies(t, rt, ping.ID, map[models.RunStatus]int{"F": 125})
 	assertFlowStatusTallies(t, rt, pong.ID, map[models.RunStatus]int{"F": 125})
+	assertFlowRunsStartedTallies(t, rt, ping.ID, map[string]int{"2025-02-25": 125})
+	assertFlowRunsStartedTallies(t, rt, pong.ID, map[string]int{"2025-02-25": 125})
 
 	// check the contact
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid, current_flow_uuid FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Columns(map[string]any{
@@ -524,6 +526,9 @@ func TestFlowStats(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 	vc := rt.VK.Get()
 	defer vc.Close()
+
+	defer dates.SetNowFunc(time.Now)
+	dates.SetNowFunc(dates.NewSequentialNow(time.Date(2025, 2, 25, 16, 45, 0, 0, time.UTC), time.Second))
 
 	defer random.SetGenerator(random.DefaultGenerator)
 	random.SetGenerator(random.NewSeededGenerator(123))
@@ -542,6 +547,7 @@ func TestFlowStats(t *testing.T) {
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{"072b95b3-61c3-4e0e-8dd1-eb7481083f94": 3})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"W": 3})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3})
 	assertFlowSegmentTallies(t, rt, flow.ID, map[string]any{
 		"segment:X9LlNwU0TBKEJb74evCdRgcrlbNhw04OjdHrdIEIP5Q": 3,
 	})
@@ -562,6 +568,7 @@ func TestFlowStats(t *testing.T) {
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{"072b95b3-61c3-4e0e-8dd1-eb7481083f94": 1})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"C": 2, "W": 1})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3})
 	assertFlowSegmentTallies(t, rt, flow.ID, map[string]any{
 		"segment:X9LlNwU0TBKEJb74evCdRgcrlbNhw04OjdHrdIEIP5Q": 3, // "what's your fav color" -> color split
 		"segment:wC_DujaaTIebxMOzdr2m0le1DTMrWkcmgt6YSMYe_24": 2, // color split :: Blue exit -> next node
@@ -577,6 +584,7 @@ func TestFlowStats(t *testing.T) {
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{"072b95b3-61c3-4e0e-8dd1-eb7481083f94": 1})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"C": 2, "W": 1})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3})
 	assertFlowSegmentTallies(t, rt, flow.ID, map[string]any{
 		"segment:X9LlNwU0TBKEJb74evCdRgcrlbNhw04OjdHrdIEIP5Q": 3, // "what's your fav color" -> color split
 		"segment:wC_DujaaTIebxMOzdr2m0le1DTMrWkcmgt6YSMYe_24": 2, // color split :: Blue exit -> next node
@@ -619,18 +627,24 @@ func TestFlowStats(t *testing.T) {
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"C": 3})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3})
+
+	// a new session on a later day is counted on that day
+	dates.SetNowFunc(dates.NewSequentialNow(time.Date(2025, 2, 26, 9, 0, 0, 0, time.UTC), time.Second))
 
 	// a new session puts Ann on a node, and interrupting her takes her off it again
 	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, trig)
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{"072b95b3-61c3-4e0e-8dd1-eb7481083f94": 1})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"C": 3, "W": 1})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3, "2025-02-26": 1})
 
 	_, _, err = runner.InterruptWithLock(ctx, rt, oa, []models.ContactID{testdb.Ann.ID}, nil, flows.SessionStatusInterrupted)
 	require.NoError(t, err)
 
 	assertFlowNodeTallies(t, rt, flow.ID, map[core.NodeUUID]int{})
 	assertFlowStatusTallies(t, rt, flow.ID, map[models.RunStatus]int{"C": 3, "I": 1})
+	assertFlowRunsStartedTallies(t, rt, flow.ID, map[string]int{"2025-02-25": 3, "2025-02-26": 1})
 }
 
 func TestResumeSession(t *testing.T) {
@@ -873,6 +887,22 @@ func assertFlowStatusTallies(t *testing.T, rt *runtime.Runtime, flowID models.Fl
 	}
 
 	assertdb.Query(t, rt.DB, `SELECT scope, count FROM flows_flowtally WHERE flow_id = $1 AND scope LIKE 'status:%'`, flowID).Map(expectedByScope)
+}
+
+// assertFlowRunsStartedTallies flushes tallies and asserts the flow's runs started tallies by day
+func assertFlowRunsStartedTallies(t *testing.T, rt *runtime.Runtime, flowID models.FlowID, expected map[string]int) {
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	_, err := rt.Tallies.Flush(t.Context(), vc, models.NewTallyStore(rt.DB, rt.Tallies.KeyBase()), 100)
+	require.NoError(t, err)
+
+	expectedByScope := make(map[string]any, len(expected))
+	for day, count := range expected {
+		expectedByScope["runs:started@"+day] = int64(count)
+	}
+
+	assertdb.Query(t, rt.DB, `SELECT scope, count FROM flows_flowtally WHERE flow_id = $1 AND scope LIKE 'runs:started@%'`, flowID).Map(expectedByScope)
 }
 
 func assertFlowResultCounts(t *testing.T, rt *runtime.Runtime, flowID models.FlowID, expected map[string]int) {

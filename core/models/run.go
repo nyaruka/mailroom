@@ -133,9 +133,10 @@ func FlowNodeTallies(runs []flows.Run, priorNodes map[core.RunUUID]core.NodeUUID
 	return amounts
 }
 
-// FlowStatusTallies gets the tally amounts which move each of the given runs from the status it had before a sprint to
-// the status it has now, or count it in its status if it didn't exist before the sprint
-func FlowStatusTallies(runs []flows.Run, priorStatuses map[core.RunUUID]core.RunStatus) map[string]int64 {
+// FlowRunTallies gets the tally amounts which move each of the given runs from the status it had before a sprint to
+// the status it has now, or if it didn't exist before the sprint, count it in its status and in the runs started on its
+// UTC day
+func FlowRunTallies(runs []flows.Run, priorStatuses map[core.RunUUID]core.RunStatus) map[string]int64 {
 	amounts := make(map[string]int64)
 	for _, fr := range runs {
 		if fr.Flow() == nil {
@@ -149,6 +150,8 @@ func FlowStatusTallies(runs []flows.Run, priorStatuses map[core.RunUUID]core.Run
 		}
 		if existed {
 			amounts[FlowTallyField(flowID, FlowStatusTallyScope(runStatusMap[prior]))]--
+		} else {
+			amounts[FlowTallyField(flowID, datedTallyScope(flowRunsStartedScope, fr.CreatedOn()))]++
 		}
 		amounts[FlowTallyField(flowID, FlowStatusTallyScope(runStatusMap[fr.Status()]))]++
 	}
