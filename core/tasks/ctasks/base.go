@@ -52,18 +52,18 @@ type Payload struct {
 	ErrorCount int             `json:"error_count,omitempty"`
 }
 
+// Encode encodes a contact task for queuing
+func Encode(task Task, errorCount int) []byte {
+	return jsonx.MustMarshal(&Payload{Type: task.Type(), Task: jsonx.MustMarshal(task), QueuedOn: dates.Now(), ErrorCount: errorCount})
+}
+
 // Queue adds a contact task to a contact's queue
 func Queue(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task Task, front bool, errorCount int) error {
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	taskJSON, err := json.Marshal(task)
-	if err != nil {
-		return fmt.Errorf("error marshalling contact task: %w", err)
-	}
-
-	payload := &Payload{Type: task.Type(), Task: taskJSON, QueuedOn: dates.Now(), ErrorCount: errorCount}
-	payloadJSON := jsonx.MustMarshal(payload)
+	payloadJSON := Encode(task, errorCount)
+	var err error
 
 	// first push the event on our contact queue
 	contactQ := fmt.Sprintf("c:%d:%d", orgID, contactID)
