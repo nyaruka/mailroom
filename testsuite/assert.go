@@ -16,7 +16,6 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -84,7 +83,7 @@ func AssertBatchTasks(t *testing.T, rt *runtime.Runtime, orgID models.OrgID, exp
 	for _, rawTask := range slices.Concat(tasks0, tasks1) {
 		parts := bytes.SplitN([]byte(rawTask), []byte("|"), 2) // split into id and task json
 
-		task := &queues.Task{}
+		task := &runtime.QueuedTask{}
 		jsonx.MustUnmarshal(parts[1], task)
 
 		actual[task.Type] += 1

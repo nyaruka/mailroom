@@ -15,7 +15,6 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/worker"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 	"github.com/nyaruka/vkutil/assertvk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,7 +56,7 @@ func TestForemanAndWorkers(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	wg := &sync.WaitGroup{}
-	q := queues.NewFair("test", 10, time.Minute)
+	q := runtime.NewFairQueue("test", 10, time.Minute)
 
 	vc := rt.VK.Get()
 	defer vc.Close()
@@ -114,7 +113,7 @@ func TestForemanWithZeroWorkers(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	wg := &sync.WaitGroup{}
-	q := queues.NewFair("test", 0, time.Minute)
+	q := runtime.NewFairQueue("test", 0, time.Minute)
 
 	vc := rt.VK.Get()
 	defer vc.Close()
@@ -144,7 +143,7 @@ func TestWorkerLeaseExtension(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	wg := &sync.WaitGroup{}
-	q := queues.NewFair("test", 1, 200*time.Millisecond) // lease is much shorter than the tasks take
+	q := runtime.NewFairQueue("test", 1, 200*time.Millisecond) // lease is much shorter than the tasks take
 
 	vc := rt.VK.Get()
 	defer vc.Close()
@@ -207,7 +206,7 @@ func TestForemanWithHungValkey(t *testing.T) {
 	defer func() { rt.VK = origVK }()
 
 	wg := &sync.WaitGroup{}
-	fm := worker.NewForeman(rt, queues.NewFair("test", 1, time.Minute), 2)
+	fm := worker.NewForeman(rt, runtime.NewFairQueue("test", 1, time.Minute), 2)
 	fm.Start(wg)
 
 	time.Sleep(time.Second) // long enough for several pops to time out

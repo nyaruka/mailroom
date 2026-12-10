@@ -18,9 +18,9 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/models"
 	_ "github.com/nyaruka/mailroom/v26/core/runner/handlers"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
+	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 	"github.com/nyaruka/vkutil/assertvk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,7 +52,7 @@ func TestBroadcastsFromEvents(t *testing.T) {
 		groups             []*assets.GroupReference
 		contacts           []*core.ContactReference
 		urns               []urns.URN
-		queue              queues.Fair
+		queue              runtime.TaskQueue
 		expectedBatchCount int
 		expectedMsgCount   int
 		expectedMsgText    string
@@ -244,7 +244,7 @@ func TestSendBroadcastTask(t *testing.T) {
 		query           string
 		exclusions      models.Exclusions
 		createdByID     models.UserID
-		queue           queues.Fair
+		queue           runtime.TaskQueue
 		expectedBatches int
 		expectedMsgs    map[string]int
 	}{

@@ -1,4 +1,4 @@
-package queues_test
+package runtime_test
 
 import (
 	"fmt"
@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"github.com/nyaruka/gocommon/dates"
+	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 	"github.com/nyaruka/vkutil/assertvk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestFairV2(t *testing.T) {
+func TestFairQueue(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 	vc := rt.VK.Get()
 	defer vc.Close()
@@ -21,10 +21,10 @@ func TestFairV2(t *testing.T) {
 	dates.SetNowFunc(dates.NewSequentialNow(time.Date(2022, 1, 1, 12, 1, 2, 123456789, time.UTC), time.Second))
 	defer dates.SetNowFunc(time.Now)
 
-	var q queues.Fair = queues.NewFair("test", 10, time.Minute)
+	var q runtime.TaskQueue = runtime.NewFairQueue("test", 10, time.Minute)
 	assert.Equal(t, "test", fmt.Sprint(q))
 
-	assertPop := func(expectedOwnerID int, expectedBody string) *queues.Task {
+	assertPop := func(expectedOwnerID int, expectedBody string) *runtime.QueuedTask {
 		task, err := q.Pop(ctx, vc)
 		require.NoError(t, err)
 		if expectedBody != "" {
@@ -108,7 +108,7 @@ func TestFairV2(t *testing.T) {
 
 	task7 := assertPop(1, `"task7"`)
 
-	for _, task := range []*queues.Task{task3, task4, task5, task6, task7, task8, task9} {
+	for _, task := range []*runtime.QueuedTask{task3, task4, task5, task6, task7, task8, task9} {
 		assert.NoError(t, q.Done(ctx, vc, task))
 	}
 
@@ -116,12 +116,12 @@ func TestFairV2(t *testing.T) {
 	assertvk.HLen(t, vc, "{tasks:test}:leases", 0)
 }
 
-func TestFairV2UndecodableTask(t *testing.T) {
+func TestFairQueueUndecodableTask(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	q := queues.NewFair("test", 10, time.Minute)
+	q := runtime.NewFairQueue("test", 10, time.Minute)
 
 	_, err := vc.Do("RPUSH", "{tasks:test}:o:1/0", "01980000-0000-7000-8000-000000000001|not json")
 	require.NoError(t, err)

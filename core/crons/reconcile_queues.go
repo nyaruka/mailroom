@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/nyaruka/mailroom/v26/runtime"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 )
 
 func init() {
@@ -28,7 +27,7 @@ func (c *ReconcileQueuesCron) Run(ctx context.Context, rt *runtime.Runtime) (map
 	res := make(map[string]any, 6)
 	var errs []error
 
-	for _, q := range []queues.Fair{rt.Queues.Realtime, rt.Queues.Batch, rt.Queues.Throttled} {
+	for _, q := range []runtime.TaskQueue{rt.Queues.Realtime, rt.Queues.Batch, rt.Queues.Throttled} {
 		released, claimed, err := q.Reconcile(ctx, vc)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("error reconciling queue %s: %w", q, err))

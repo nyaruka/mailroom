@@ -6,11 +6,11 @@ import (
 	"log/slog"
 	"time"
 
+	gqueues "github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/utils"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/runtime"
-	"github.com/nyaruka/mailroom/v26/utils/queues"
 )
 
 // tasks that take longer than this are logged as errors - set slightly below the maximum stop
@@ -33,7 +33,7 @@ func RegisterType(name string, initFunc func() Task) {
 }
 
 // TaskID is the unique ID assigned to a task when it's queued
-type TaskID = queues.TaskID
+type TaskID = gqueues.TaskID
 
 // BatchTask is embedded by tasks which are one batch of work split out from an owning task or object. BatchOwnerUUID
 // identifies that owner: the UUID of the parent object where there is one (flow start, broadcast), and otherwise the
@@ -105,7 +105,7 @@ type Task interface {
 }
 
 // Performs a raw task popped from a queue
-func Perform(ctx context.Context, rt *runtime.Runtime, task *queues.Task) error {
+func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask) error {
 	// decode our task body
 	typedTask, err := ReadTask(task.Type, task.Task)
 	if err != nil {
@@ -132,7 +132,7 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *queues.Task) error 
 }
 
 // Queue adds the given task to the given queue
-func Queue(ctx context.Context, rt *runtime.Runtime, q queues.Fair, orgID models.OrgID, task Task, priority bool) error {
+func Queue(ctx context.Context, rt *runtime.Runtime, q runtime.TaskQueue, orgID models.OrgID, task Task, priority bool) error {
 	vc := rt.VK.Get()
 	defer vc.Close()
 
