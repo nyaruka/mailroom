@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"time"
 
-	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/gocommon/dbutil"
 	"github.com/nyaruka/gocommon/jsonx"
+	"github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner/clocks"
 	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
@@ -64,21 +64,21 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 	defer clocks.Unlock(ctx, rt, oa, locks)
 
 	// read all the events for this contact, one by one
-	contactQ := fmt.Sprintf("c:%d:%d", oa.OrgID(), t.ContactID)
+	owner, contact := queues.OwnerID(fmt.Sprint(oa.OrgID())), fmt.Sprint(t.ContactID)
 	for {
 		// pop the next event off this contacts queue
 		vc := rt.VK.Get()
-		event, err := valkey.Bytes(vc.Do("LPOP", contactQ))
+		event, err := rt.Queues.Contacts.Pop(ctx, vc, owner, contact)
 		vc.Close()
-
-		// out of tasks? that's ok, exit
-		if err == valkey.ErrNil {
-			return nil
-		}
 
 		// real error? report
 		if err != nil {
 			return fmt.Errorf("error popping contact task: %w", err)
+		}
+
+		// out of tasks? that's ok, exit
+		if event == nil {
+			return nil
 		}
 
 		// decode our event, this is a normal task at its top level
