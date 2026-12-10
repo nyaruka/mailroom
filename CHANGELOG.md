@@ -1,3 +1,6 @@
+## v26.3.187 (2026-12-10)
+ * Use gocommon's FairV3 for task queues
+
 ## v26.3.186 (2026-12-10)
  * Update to goflow v0.306.0
  * Use a GitHub App token for CLA signatures
