@@ -1,3 +1,7 @@
+## v26.3.186 (2026-12-10)
+ * Update to goflow v0.306.0
+ * Use a GitHub App token for CLA signatures
+
 ## v26.3.185 (2026-12-08)
  * Update to goflow v0.305.0 and reference the call on messages received during it
  * Update dependencies
