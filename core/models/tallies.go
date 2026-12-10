@@ -58,7 +58,8 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 		TallyLLMs + "/":           90 * 24 * time.Hour,
 	},
 	tallyOwnerFlow: {
-		flowMsgsInDateScope: 400 * 24 * time.Hour,
+		flowMsgsInDateScope:  400 * 24 * time.Hour,
+		flowRunsStartedScope: 400 * 24 * time.Hour,
 	},
 	tallyOwnerChannel: {
 		"": 400 * 24 * time.Hour, // e.g. text:in@2026-11-03
@@ -70,6 +71,10 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 
 // flowMsgsInDateScope prefixes the daily counts of incoming messages handled by a flow, e.g. msgsin:date:2026-11-03
 const flowMsgsInDateScope = "msgsin:date:"
+
+// flowRunsStartedScope prefixes the daily counts of runs started in a flow, e.g. runs:started:2026-11-03. Each run is
+// counted once, on the day it started, whatever happens to it later.
+const flowRunsStartedScope = "runs:started:"
 
 // TallyField returns the field of the tally of the given scope for the given org, which if day isn't zero is the daily
 // tally for its UTC day. Panics if the scope contains @ as it's reserved for separating the day.

@@ -37,7 +37,7 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 	if amounts := models.FlowNodeTallies(scene.Session.Runs(), scene.PriorRunNodes); len(amounts) > 0 {
 		scene.AttachPostCommitHook(hooks.IncrementTallies, amounts)
 	}
-	if amounts := models.FlowStatusTallies(scene.Session.Runs(), scene.PriorRunStatuses); len(amounts) > 0 {
+	if amounts := models.FlowRunTallies(scene.Session.Runs(), scene.PriorRunStatuses); len(amounts) > 0 {
 		scene.AttachPostCommitHook(hooks.IncrementTallies, amounts)
 	}
 
