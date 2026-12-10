@@ -1,3 +1,7 @@
+## v26.3.188 (2026-12-10)
+ * Add daily per-flow tallies of runs started and msgsin, using @ to separate the day
+ * Rename UserRoleAgent to UserRoleOperator
+
 ## v26.3.187 (2026-12-10)
  * Use gocommon's FairV3 for task queues
 
