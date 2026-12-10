@@ -438,7 +438,7 @@ func TestMsgReceivedTask(t *testing.T) {
 	_, err := rt.Tallies.Flush(ctx, vc, models.NewTallyStore(rt.DB, rt.Tallies.KeyBase()), 100)
 	require.NoError(t, err)
 
-	for _, prefix := range []string{"msgsin:hour:", "msgsin:date:"} {
+	for _, prefix := range []string{"msgsin:hour:", "msgsin:date@"} {
 		assertdb.Query(t, rt.DB, `SELECT flow_id, SUM(count)::int FROM flows_flowtally WHERE scope LIKE $1 GROUP BY flow_id`, prefix+"%").
 			Map(map[string]any{"10000": 9, "20000": 7, "20001": 3}, "%s tallies mismatch", prefix)
 	}

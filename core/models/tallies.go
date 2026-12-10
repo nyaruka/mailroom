@@ -58,8 +58,9 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 		TallyLLMs + "/":           90 * 24 * time.Hour,
 	},
 	tallyOwnerFlow: {
-		flowMsgsInDateScope:  400 * 24 * time.Hour,
-		flowRunsStartedScope: 400 * 24 * time.Hour,
+		flowMsgsInDateScope + "@":  400 * 24 * time.Hour,
+		flowMsgsInDateLegacy:       400 * 24 * time.Hour,
+		flowRunsStartedScope + "@": 400 * 24 * time.Hour,
 	},
 	tallyOwnerChannel: {
 		"": 400 * 24 * time.Hour, // e.g. text:in@2026-11-03
@@ -69,8 +70,12 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 	},
 }
 
-// flowMsgsInDateScope prefixes the daily counts of incoming messages handled by a flow, e.g. msgsin:date:2026-11-03
-const flowMsgsInDateScope = "msgsin:date:"
+// flowMsgsInDateScope is the daily count of incoming messages handled by a flow, e.g. msgsin:date@2026-11-03
+const flowMsgsInDateScope = "msgsin:date"
+
+// flowMsgsInDateLegacy prefixes the older form of flowMsgsInDateScope, e.g. msgsin:date:2026-11-03, which may still be
+// waiting to be flushed
+const flowMsgsInDateLegacy = "msgsin:date:"
 
 // flowRunsStartedScope is the daily count of runs started in a flow, e.g. runs:started@2026-11-03. Each run is counted
 // once, on the day it started, whatever happens to it later.
@@ -130,8 +135,8 @@ func FlowStatusTallyScope(status RunStatus) string {
 func FlowMsgsInTallies(flowID FlowID, t time.Time) map[string]int64 {
 	t = t.UTC()
 	return map[string]int64{
-		FlowTallyField(flowID, fmt.Sprintf("msgsin:hour:%d", t.Hour())):     1,
-		FlowTallyField(flowID, flowMsgsInDateScope+t.Format(time.DateOnly)): 1,
+		FlowTallyField(flowID, fmt.Sprintf("msgsin:hour:%d", t.Hour())): 1,
+		FlowTallyField(flowID, datedTallyScope(flowMsgsInDateScope, t)): 1,
 	}
 }
 
@@ -178,8 +183,8 @@ func tallyRetentionFor(owner tallyOwner, scope string) time.Duration {
 // Expiries are counted from it so that they don't depend on when a tally happens to be written.
 func tallyDay(owner tallyOwner, scope string, def time.Time) time.Time {
 	i := strings.LastIndex(scope, "@")
-	if i < 0 && owner == tallyOwnerFlow && strings.HasPrefix(scope, flowMsgsInDateScope) {
-		i = len(flowMsgsInDateScope) - 1 // predates the @ convention
+	if i < 0 && owner == tallyOwnerFlow && strings.HasPrefix(scope, flowMsgsInDateLegacy) {
+		i = len(flowMsgsInDateLegacy) - 1
 	}
 	if i >= 0 {
 		if day, err := time.Parse(time.DateOnly, scope[i+1:]); err == nil {
