@@ -63,6 +63,8 @@
         "status": 200,
         "response": {
             "counts": {
+                "action:add_contact_groups": 1,
+                "action:send_msg": 1,
                 "languages": 0,
                 "nodes": 1
             },
@@ -134,6 +136,8 @@
         "status": 200,
         "response": {
             "counts": {
+                "action:add_contact_groups": 1,
+                "action:send_msg": 1,
                 "languages": 0,
                 "nodes": 1
             },
@@ -232,6 +236,8 @@
         "status": 200,
         "response": {
             "counts": {
+                "action:add_contact_groups": 1,
+                "action:set_run_result": 1,
                 "languages": 0,
                 "nodes": 1
             },
@@ -347,6 +353,7 @@
         "status": 200,
         "response": {
             "counts": {
+                "action:send_msg": 1,
                 "languages": 0,
                 "nodes": 1
             },
@@ -400,6 +407,7 @@
         "status": 200,
         "response": {
             "counts": {
+                "action:send_msg": 1,
                 "languages": 0,
                 "nodes": 1
             },
