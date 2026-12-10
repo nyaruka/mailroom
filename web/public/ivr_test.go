@@ -138,7 +138,7 @@ func TestTwilioIVR(t *testing.T) {
 	segments := maps.Clone(tallies)
 	maps.DeleteFunc(segments, func(f, _ string) bool { return !strings.HasPrefix(f, fmt.Sprintf("F%d|segment:", testdb.IVRFlow.ID)) })
 	assert.NotEmpty(t, segments)
-	assert.Equal(t, "5", tallies[fmt.Sprintf("F%d|msgsin:date:2025-05-04", testdb.IVRFlow.ID)])
+	assert.Equal(t, "5", tallies[fmt.Sprintf("F%d|msgsin:date@2025-05-04", testdb.IVRFlow.ID)])
 	maps.DeleteFunc(tallies, func(f, _ string) bool { return strings.HasPrefix(f, "F") })
 	assert.Equal(t, map[string]string{
 		"C10000|callmins:in@2025-05-04":  "2",

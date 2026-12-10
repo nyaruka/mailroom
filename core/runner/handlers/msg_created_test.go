@@ -45,7 +45,7 @@ func TestMsgCreated(t *testing.T) {
 	// messages with a channel or which failed for having no destination are tallied, as are the flow segments taken, the
 	// runs started and completed, and the incoming message handled by a flow
 	assertvk.HGetAll(t, vc, "{tallies}:live", map[string]string{
-		"F10000|msgsin:date:2025-05-04":                              "1",
+		"F10000|msgsin:date@2025-05-04":                              "1",
 		"F10000|msgsin:hour:12":                                      "1",
 		"F10000|runs:started@2025-05-04":                             "4",
 		"F10000|status:C":                                            "4",

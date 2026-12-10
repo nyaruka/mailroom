@@ -75,7 +75,7 @@ func TestFlowMsgsInTallies(t *testing.T) {
 
 	assert.Equal(t, map[string]int64{
 		"F10000|msgsin:hour:1":          1,
-		"F10000|msgsin:date:2025-05-05": 1,
+		"F10000|msgsin:date@2025-05-05": 1,
 	}, models.FlowMsgsInTallies(testdb.Favorites.ID, handled))
 }
 
@@ -176,6 +176,8 @@ func TestTallyStore(t *testing.T) {
 		flowField(flow2, "msgsin:hour:12"):                  2,
 		flowField(flow2, "msgsin:date:2025-05-04"):          2,
 		flowField(flow2, "msgsin:date:2024-04-04"):          1, // already past retention
+		flowField(flow2, "msgsin:date@2025-05-04"):          4,
+		flowField(flow2, "msgsin:date@2024-04-04"):          1, // already past retention
 		flowField(flow2, "runs:started@2025-05-04"):         3,
 		flowField(flow2, "runs:started@2024-04-04"):         1, // already past retention
 		models.TallyField(org2, "segment:a:b", time.Time{}): 4,
@@ -184,9 +186,10 @@ func TestTallyStore(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count FROM orgs_orgtally WHERE org_id = $1 AND scope = 'foo'`, org1).Returns(int64(9))
 	assertdb.Query(t, rt.DB, `SELECT count FROM orgs_orgtally WHERE org_id = $1 AND scope = 'segment:a:b'`, org2).Returns(int64(4))
 	assertFlowTallies(flow1, map[string]any{"segment:a:b": int64(3), "emails/shared@2025-05-04": int64(2)})
-	assertFlowTallies(flow2, map[string]any{"segment:a:b": int64(1), "msgsin:hour:12": int64(2), "msgsin:date:2025-05-04": int64(2), "runs:started@2025-05-04": int64(3)})
+	assertFlowTallies(flow2, map[string]any{"segment:a:b": int64(1), "msgsin:hour:12": int64(2), "msgsin:date:2025-05-04": int64(2), "msgsin:date@2025-05-04": int64(4), "runs:started@2025-05-04": int64(3)})
 	assertdb.Query(t, rt.DB, `SELECT scope, expires_on::text FROM flows_flowtally WHERE expires_on IS NOT NULL`).Map(map[string]any{
 		"msgsin:date:2025-05-04":  "2026-06-08",
+		"msgsin:date@2025-05-04":  "2026-06-08",
 		"runs:started@2025-05-04": "2026-06-08",
 	})
 	assertTallies(org2, map[string]any{"foo": int64(5), "segment:a:b": int64(4)})
@@ -280,7 +283,7 @@ func TestTallyStore(t *testing.T) {
 
 	assertLastBatch(store, 14)
 	assertFlowTallies(flow1, map[string]any{"emails/shared@2025-05-04": int64(3)})
-	assertFlowTallies(flow2, map[string]any{"segment:a:b": int64(1), "msgsin:hour:12": int64(2), "msgsin:date:2025-05-04": int64(2), "runs:started@2025-05-04": int64(3)})
+	assertFlowTallies(flow2, map[string]any{"segment:a:b": int64(1), "msgsin:hour:12": int64(2), "msgsin:date:2025-05-04": int64(2), "msgsin:date@2025-05-04": int64(4), "runs:started@2025-05-04": int64(3)})
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowtally WHERE flow_id = 123456`).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT count FROM orgs_orgtally WHERE org_id = $1 AND scope = 'foo'`, org1).Returns(int64(1))
 
