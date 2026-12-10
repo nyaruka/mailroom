@@ -18,10 +18,17 @@ import (
 // lost and the slot released
 const taskLease = 5 * time.Minute
 
+// contactNudgeTTL is how long a contact's pending nudge stops further pushes from nudging, in case the task it was
+// carried by is lost before draining the contact's queue
+const contactNudgeTTL = 5 * time.Minute
+
 type Queues struct {
 	Realtime  TaskQueue
 	Batch     TaskQueue
 	Throttled TaskQueue
+
+	// per-contact queues, nudged via the realtime queue. Courier pushes onto these too so its keys have to match.
+	Contacts *queues.ContactsV1
 
 	// courier pops from this queue, so its key base has to match courier's
 	Courier *queues.MsgsV2
@@ -29,10 +36,13 @@ type Queues struct {
 
 func newQueues(cfg *Config) *Queues {
 	// all queues are configured to allow a single owner to use up to half the workers
+	realtime := NewFairQueue("realtime", int(float64(cfg.WorkersRealtime)*cfg.WorkerOwnerLimit), taskLease)
+
 	return &Queues{
-		Realtime:  NewFairQueue("realtime", int(float64(cfg.WorkersRealtime)*cfg.WorkerOwnerLimit), taskLease),
+		Realtime:  realtime,
 		Batch:     NewFairQueue("batch", int(float64(cfg.WorkersBatch)*cfg.WorkerOwnerLimit), taskLease),
 		Throttled: NewFairQueue("throttled", int(float64(cfg.WorkersThrottled)*cfg.WorkerOwnerLimit), taskLease),
+		Contacts:  queues.NewContactsV1("c", realtime.base, contactNudgeTTL),
 		Courier:   queues.NewMsgsV2("msgs"),
 	}
 }
@@ -81,12 +91,12 @@ func (q *FairQueue) String() string {
 }
 
 func (q *FairQueue) Push(ctx context.Context, vc valkey.Conn, taskType string, ownerID int, task any, priority bool) (queues.TaskID, error) {
-	taskJSON := jsonx.MustMarshal(task)
+	return q.base.Push(ctx, vc, queues.OwnerID(fmt.Sprint(ownerID)), priority, EncodeTask(taskType, ownerID, task))
+}
 
-	wrapper := &QueuedTask{Type: taskType, OwnerID: ownerID, Task: taskJSON, QueuedOn: dates.Now()}
-	raw := jsonx.MustMarshal(wrapper)
-
-	return q.base.Push(ctx, vc, queues.OwnerID(fmt.Sprint(ownerID)), priority, raw)
+// EncodeTask encodes a task for pushing onto a fair queue
+func EncodeTask(taskType string, ownerID int, task any) []byte {
+	return jsonx.MustMarshal(&QueuedTask{Type: taskType, OwnerID: ownerID, Task: jsonx.MustMarshal(task), QueuedOn: dates.Now()})
 }
 
 func (q *FairQueue) Pop(ctx context.Context, vc valkey.Conn) (*QueuedTask, error) {

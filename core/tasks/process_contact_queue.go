@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"time"
 
-	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/gocommon/dbutil"
 	"github.com/nyaruka/gocommon/jsonx"
+	"github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner/clocks"
 	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
@@ -63,22 +63,35 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 	defer clocks.Unlock(ctx, rt, oa, locks)
 
+	// if we stop before draining the contact's queue, its nudge is still pending and pushes won't nudge until it expires,
+	// so nudge again for whatever we leave behind
+	drained := false
+	defer func() {
+		if !drained {
+			// use background context because ctx may have been cancelled by the task timeout
+			if err := Queue(context.Background(), rt, rt.Queues.Realtime, oa.OrgID(), &ProcessContactQueue{ContactID: t.ContactID}, false); err != nil {
+				slog.Error("error nudging contact queue after incomplete drain", "contact", t.ContactID, "error", err)
+			}
+		}
+	}()
+
 	// read all the events for this contact, one by one
-	contactQ := fmt.Sprintf("c:%d:%d", oa.OrgID(), t.ContactID)
+	owner, contact := queues.OwnerID(fmt.Sprint(oa.OrgID())), fmt.Sprint(t.ContactID)
 	for {
 		// pop the next event off this contacts queue
 		vc := rt.VK.Get()
-		event, err := valkey.Bytes(vc.Do("LPOP", contactQ))
+		event, err := rt.Queues.Contacts.Pop(ctx, vc, owner, contact)
 		vc.Close()
-
-		// out of tasks? that's ok, exit
-		if err == valkey.ErrNil {
-			return nil
-		}
 
 		// real error? report
 		if err != nil {
 			return fmt.Errorf("error popping contact task: %w", err)
+		}
+
+		// out of tasks? that's ok, exit
+		if event == nil {
+			drained = true
+			return nil
 		}
 
 		// decode our event, this is a normal task at its top level
@@ -87,7 +100,8 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 		ctask, err := ctasks.ReadTask(taskPayload.Type, taskPayload.Task)
 		if err != nil {
-			return fmt.Errorf("error reading contact task: %w", err)
+			slog.Error("error reading contact task, discarding", "contact", t.ContactID, "type", taskPayload.Type, "error", err)
+			continue
 		}
 
 		start := time.Now()
@@ -107,8 +121,9 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 			taskPayload.ErrorCount++
 			if taskPayload.ErrorCount < 3 {
-				// use background context because ctx may have been cancelled by the task timeout
-				retryErr := queueContact(context.Background(), rt, oa.OrgID(), t.ContactID, ctask, true, taskPayload.ErrorCount)
+				// requeue at the front without nudging, as we're about to stop without draining. Use background context
+				// because ctx may have been cancelled by the task timeout.
+				retryErr := ctasks.Queue(context.Background(), rt, oa.OrgID(), t.ContactID, ctask, true, taskPayload.ErrorCount)
 				if retryErr != nil {
 					log.Error("error requeuing errored contact event", "error", retryErr)
 				}
@@ -117,7 +132,7 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 				return nil
 			}
 			log.Error("error handling contact event, permanent failure", "error", err)
-			return nil
+			continue
 		}
 
 		log.Warn("ctask completed", "elapsed", time.Since(start), "latency", time.Since(taskPayload.QueuedOn))
@@ -126,12 +141,8 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 // QueueContact queues a task for the given contact
 func QueueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task) error {
-	return queueContact(ctx, rt, orgID, contactID, task, false, 0)
-}
-
-func queueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task, front bool, errorCount int) error {
 	// queue this task to the contact's queue
-	if err := ctasks.Queue(ctx, rt, orgID, contactID, task, front, errorCount); err != nil {
+	if err := ctasks.Queue(ctx, rt, orgID, contactID, task, false, 0); err != nil {
 		return fmt.Errorf("error queuing contact task: %w", err)
 	}
 
