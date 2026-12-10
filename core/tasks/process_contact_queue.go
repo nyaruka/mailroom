@@ -121,9 +121,9 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 			taskPayload.ErrorCount++
 			if taskPayload.ErrorCount < 3 {
-				// requeue at the front without nudging, as we're about to stop without draining. Use background context
-				// because ctx may have been cancelled by the task timeout.
-				retryErr := ctasks.Queue(context.Background(), rt, oa.OrgID(), t.ContactID, ctask, true, taskPayload.ErrorCount)
+				// requeue at the front, which won't nudge while our nudge is pending, as we're about to stop without
+				// draining. Use background context because ctx may have been cancelled by the task timeout.
+				retryErr := pushContactTask(context.Background(), rt, oa.OrgID(), t.ContactID, ctasks.Encode(ctask, taskPayload.ErrorCount), true)
 				if retryErr != nil {
 					log.Error("error requeuing errored contact event", "error", retryErr)
 				}
@@ -141,14 +141,18 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 // QueueContact queues a task for the given contact
 func QueueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task) error {
-	// queue this task to the contact's queue
-	if err := ctasks.Queue(ctx, rt, orgID, contactID, task, false, 0); err != nil {
-		return fmt.Errorf("error queuing contact task: %w", err)
-	}
+	return pushContactTask(ctx, rt, orgID, contactID, ctasks.Encode(task, 0), false)
+}
 
-	// then add a task for that contact on our global realtime queue
-	if err := Queue(ctx, rt, rt.Queues.Realtime, orgID, &ProcessContactQueue{ContactID: contactID}, false); err != nil {
-		return fmt.Errorf("error queuing contact queue task: %w", err)
+// pushContactTask pushes an encoded task onto the contact's queue, nudging a worker to drain it if none is pending
+func pushContactTask(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, payload []byte, front bool) error {
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	nudge := runtime.EncodeTask(TypePerformContactTask, int(orgID), &ProcessContactQueue{ContactID: contactID})
+
+	if _, err := rt.Queues.Contacts.Push(ctx, vc, queues.OwnerID(fmt.Sprint(orgID)), fmt.Sprint(contactID), payload, front, nudge, false); err != nil {
+		return fmt.Errorf("error queuing contact task: %w", err)
 	}
 	return nil
 }

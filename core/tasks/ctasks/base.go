@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"time"
 
-	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/urns"
@@ -55,29 +54,6 @@ type Payload struct {
 // Encode encodes a contact task for queuing
 func Encode(task Task, errorCount int) []byte {
 	return jsonx.MustMarshal(&Payload{Type: task.Type(), Task: jsonx.MustMarshal(task), QueuedOn: dates.Now(), ErrorCount: errorCount})
-}
-
-// Queue adds a contact task to a contact's queue
-func Queue(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task Task, front bool, errorCount int) error {
-	vc := rt.VK.Get()
-	defer vc.Close()
-
-	payloadJSON := Encode(task, errorCount)
-	var err error
-
-	// first push the event on our contact queue
-	contactQ := fmt.Sprintf("c:%d:%d", orgID, contactID)
-	if front {
-		_, err = valkey.Int64(valkey.DoContext(vc, ctx, "LPUSH", contactQ, string(payloadJSON)))
-
-	} else {
-		_, err = valkey.Int64(valkey.DoContext(vc, ctx, "RPUSH", contactQ, string(payloadJSON)))
-	}
-	if err != nil {
-		return fmt.Errorf("error queuing contact task: %w", err)
-	}
-
-	return nil
 }
 
 // NewURNSpec describes a new URN to add to a contact

@@ -42,8 +42,9 @@ func TestProcessContactQueue(t *testing.T) {
 		NewContact: false,
 	})
 
+	// only the first task nudged
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"handle_contact_event": 2}, tasksRan)
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 }
