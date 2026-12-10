@@ -120,7 +120,7 @@ func NotifyIncidentStarted(ctx context.Context, db DBorTx, oa *OrgAssets, incide
 	return InsertNotifications(ctx, db, notifications)
 }
 
-var ticketAssignableRoles = []UserRole{UserRoleAdministrator, UserRoleEditor, UserRoleAgent}
+var ticketAssignableRoles = []UserRole{UserRoleAdministrator, UserRoleEditor, UserRoleOperator}
 
 // GetTicketAssignableUsers returns all users that can be assigned tickets
 // TODO make this part of org assets?

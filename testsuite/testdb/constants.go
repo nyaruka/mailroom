@@ -12,14 +12,14 @@ var AuthGroupIDs = map[string]int{
 	"Administrators":   7,
 	"Editors":          8,
 	"Viewers":          9,
-	"Agents":           10,
+	"Operators":        10,
 	"Prometheus":       11,
 }
 
 var Org1 = &Org{1, "bf0514a5-9407-44c9-b0f9-3f36f9c18414"}
 var Admin = &User{3, "ad9fdf9f-56ab-422a-b77d-e3ec26091a25"}
 var Editor = &User{4, "ed84a3d7-92e4-4a8b-b01f-db11ff83bbb6"}
-var Agent = &User{5, "aee44553-ab35-482b-a4d4-6f000ec611ab"}
+var Operator = &User{5, "aee44553-ab35-482b-a4d4-6f000ec611ab"}
 
 var TwilioChannel = &Channel{10000, "74729f45-7f29-4868-9dc4-90e491e3c7d8", "T"}
 var VonageChannel = &Channel{10001, "19012bfd-3ce3-4cae-9bb9-76cf92c73d49", "NX"}
