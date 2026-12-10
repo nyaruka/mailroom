@@ -1,3 +1,6 @@
+## v26.3.189 (2026-12-10)
+ * Drain contact queues with gocommon's ContactsV1
+
 ## v26.3.188 (2026-12-10)
  * Add daily per-flow tallies of runs started and msgsin, using @ to separate the day
  * Rename UserRoleAgent to UserRoleOperator
