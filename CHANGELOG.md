@@ -1,3 +1,6 @@
+## v26.3.190 (2026-12-10)
+ * Only nudge a contact's queue once per drain
+
 ## v26.3.189 (2026-12-10)
  * Drain contact queues with gocommon's ContactsV1
 
