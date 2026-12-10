@@ -43,28 +43,8 @@ func (t *ProcessContactQueue) WithAssets() models.Refresh {
 // Perform is called when an event comes in for a contact. To make sure we don't get into a situation of being off by one,
 // this task ingests and handles all the events for a contact, one by one.
 func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
-	// try to get the lock for this contact, waiting up to 10 seconds
-	locks, _, err := clocks.TryToLock(ctx, rt, oa, []models.ContactID{t.ContactID}, time.Second*10)
-	if err != nil {
-		return fmt.Errorf("error acquiring lock for contact %d: %w", t.ContactID, err)
-	}
-
-	// we didn't get the lock.. requeue for later
-	if len(locks) == 0 {
-		rt.Stats.RecordRealtimeLockFail()
-
-		err = Queue(ctx, rt, rt.Queues.Realtime, oa.OrgID(), &ProcessContactQueue{ContactID: t.ContactID}, false)
-		if err != nil {
-			return fmt.Errorf("error re-adding contact task after failing to get lock: %w", err)
-		}
-		slog.Info("failed to get lock for contact, requeued and skipping", "org_id", oa.OrgID(), "contact_id", t.ContactID)
-		return nil
-	}
-
-	defer clocks.Unlock(ctx, rt, oa, locks)
-
-	// if we stop before draining the contact's queue, its nudge is still pending and pushes won't nudge until it expires,
-	// so nudge again for whatever we leave behind
+	// this task is the contact's pending nudge, and pushes won't nudge again until it expires, so if we stop for any
+	// reason before draining the contact's queue, nudge again for whatever we leave behind
 	drained := false
 	defer func() {
 		if !drained {
@@ -74,6 +54,21 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 			}
 		}
 	}()
+
+	// try to get the lock for this contact, waiting up to 10 seconds
+	locks, _, err := clocks.TryToLock(ctx, rt, oa, []models.ContactID{t.ContactID}, time.Second*10)
+	if err != nil {
+		return fmt.Errorf("error acquiring lock for contact %d: %w", t.ContactID, err)
+	}
+
+	// we didn't get the lock.. leave it to our re-nudge to try again later
+	if len(locks) == 0 {
+		rt.Stats.RecordRealtimeLockFail()
+		slog.Info("failed to get lock for contact, requeued and skipping", "org_id", oa.OrgID(), "contact_id", t.ContactID)
+		return nil
+	}
+
+	defer clocks.Unlock(ctx, rt, oa, locks)
 
 	// read all the events for this contact, one by one
 	owner, contact := queues.OwnerID(fmt.Sprint(oa.OrgID())), fmt.Sprint(t.ContactID)
@@ -121,9 +116,9 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 			taskPayload.ErrorCount++
 			if taskPayload.ErrorCount < 3 {
-				// requeue at the front without nudging, as we're about to stop without draining. Use background context
-				// because ctx may have been cancelled by the task timeout.
-				retryErr := ctasks.Queue(context.Background(), rt, oa.OrgID(), t.ContactID, ctask, true, taskPayload.ErrorCount)
+				// requeue at the front and stop, leaving the retry to our re-nudge. Use background context because ctx may
+				// have been cancelled by the task timeout.
+				retryErr := pushContactTask(context.Background(), rt, oa.OrgID(), t.ContactID, ctasks.Encode(ctask, taskPayload.ErrorCount), true)
 				if retryErr != nil {
 					log.Error("error requeuing errored contact event", "error", retryErr)
 				}
@@ -141,14 +136,18 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 // QueueContact queues a task for the given contact
 func QueueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task) error {
-	// queue this task to the contact's queue
-	if err := ctasks.Queue(ctx, rt, orgID, contactID, task, false, 0); err != nil {
-		return fmt.Errorf("error queuing contact task: %w", err)
-	}
+	return pushContactTask(ctx, rt, orgID, contactID, ctasks.Encode(task, 0), false)
+}
 
-	// then add a task for that contact on our global realtime queue
-	if err := Queue(ctx, rt, rt.Queues.Realtime, orgID, &ProcessContactQueue{ContactID: contactID}, false); err != nil {
-		return fmt.Errorf("error queuing contact queue task: %w", err)
+// pushContactTask pushes an encoded task onto the contact's queue, nudging a worker to drain it if none is pending
+func pushContactTask(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, payload []byte, front bool) error {
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	nudge := runtime.EncodeTask(TypePerformContactTask, int(orgID), &ProcessContactQueue{ContactID: contactID})
+
+	if _, err := rt.Queues.Contacts.Push(ctx, vc, queues.OwnerID(fmt.Sprint(orgID)), fmt.Sprint(contactID), payload, front, nudge, false); err != nil {
+		return fmt.Errorf("error queuing contact task: %w", err)
 	}
 	return nil
 }
