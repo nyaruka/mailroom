@@ -14,7 +14,6 @@ import (
 	"github.com/nyaruka/null/v3"
 	"github.com/nyaruka/vkutil/assertvk"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestProcessContactQueue(t *testing.T) {
@@ -40,12 +39,11 @@ func TestProcessContactQueue(t *testing.T) {
 		NewContact: false,
 	})
 
-	// simulate a pusher which only nudges once per drain
-	_, err := vc.Do("SET", fmt.Sprintf("c:%d:%d:state", testdb.Org1.ID, testdb.Ann.ID), "nudged")
-	require.NoError(t, err)
+	// only the first task nudged
+	assertvk.Get(t, vc, fmt.Sprintf("c:%d:%d:state", testdb.Org1.ID, testdb.Ann.ID), "nudged")
 
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"handle_contact_event": 2}, tasksRan)
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 

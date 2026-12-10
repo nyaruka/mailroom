@@ -113,11 +113,17 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 					log.Error("error requeuing errored contact event", "error", retryErr)
 				}
 
+				// this drain is giving up with tasks still queued, and pushes won't nudge while its nudge is pending
+				nudgeErr := Queue(context.Background(), rt, rt.Queues.Realtime, oa.OrgID(), &ProcessContactQueue{ContactID: t.ContactID}, false)
+				if nudgeErr != nil {
+					log.Error("error nudging contact after errored contact event", "error", nudgeErr)
+				}
+
 				log.Error("error handling contact event", "error", err, "error_count", taskPayload.ErrorCount)
 				return nil
 			}
 			log.Error("error handling contact event, permanent failure", "error", err)
-			return nil
+			continue
 		}
 
 		log.Warn("ctask completed", "elapsed", time.Since(start), "latency", time.Since(taskPayload.QueuedOn))
@@ -130,14 +136,14 @@ func QueueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, 
 }
 
 func queueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task, front bool, errorCount int) error {
-	// queue this task to the contact's queue
-	if err := ctasks.Queue(ctx, rt, orgID, contactID, task, front, errorCount); err != nil {
-		return fmt.Errorf("error queuing contact task: %w", err)
-	}
+	vc := rt.VK.Get()
+	defer vc.Close()
 
-	// then add a task for that contact on our global realtime queue
-	if err := Queue(ctx, rt, rt.Queues.Realtime, orgID, &ProcessContactQueue{ContactID: contactID}, false); err != nil {
-		return fmt.Errorf("error queuing contact queue task: %w", err)
+	nudge := runtime.EncodeTask(TypePerformContactTask, int(orgID), &ProcessContactQueue{ContactID: contactID})
+
+	_, err := rt.Queues.Contacts.Push(ctx, vc, queues.OwnerID(fmt.Sprint(orgID)), fmt.Sprint(contactID), ctasks.Encode(task, errorCount), front, nudge, false)
+	if err != nil {
+		return fmt.Errorf("error queuing contact task: %w", err)
 	}
 	return nil
 }

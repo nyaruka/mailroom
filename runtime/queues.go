@@ -91,12 +91,12 @@ func (q *FairQueue) String() string {
 }
 
 func (q *FairQueue) Push(ctx context.Context, vc valkey.Conn, taskType string, ownerID int, task any, priority bool) (queues.TaskID, error) {
-	taskJSON := jsonx.MustMarshal(task)
+	return q.base.Push(ctx, vc, queues.OwnerID(fmt.Sprint(ownerID)), priority, EncodeTask(taskType, ownerID, task))
+}
 
-	wrapper := &QueuedTask{Type: taskType, OwnerID: ownerID, Task: taskJSON, QueuedOn: dates.Now()}
-	raw := jsonx.MustMarshal(wrapper)
-
-	return q.base.Push(ctx, vc, queues.OwnerID(fmt.Sprint(ownerID)), priority, raw)
+// EncodeTask encodes a task for pushing onto a fair queue
+func EncodeTask(taskType string, ownerID int, task any) []byte {
+	return jsonx.MustMarshal(&QueuedTask{Type: taskType, OwnerID: ownerID, Task: jsonx.MustMarshal(task), QueuedOn: dates.Now()})
 }
 
 func (q *FairQueue) Pop(ctx context.Context, vc valkey.Conn) (*QueuedTask, error) {
