@@ -1,3 +1,6 @@
+## v26.3.191 (2026-12-11)
+ * Drop handling of the old form of daily msgsin flow tallies
+
 ## v26.3.190 (2026-12-10)
  * Only nudge a contact's queue once per drain
 
