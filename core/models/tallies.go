@@ -59,7 +59,6 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 	},
 	tallyOwnerFlow: {
 		flowMsgsInDateScope + "@":  400 * 24 * time.Hour,
-		flowMsgsInDateLegacy:       400 * 24 * time.Hour,
 		flowRunsStartedScope + "@": 400 * 24 * time.Hour,
 	},
 	tallyOwnerChannel: {
@@ -72,10 +71,6 @@ var tallyRetention = map[tallyOwner]map[string]time.Duration{
 
 // flowMsgsInDateScope is the daily count of incoming messages handled by a flow, e.g. msgsin:date@2026-11-03
 const flowMsgsInDateScope = "msgsin:date"
-
-// flowMsgsInDateLegacy prefixes the older form of flowMsgsInDateScope, e.g. msgsin:date:2026-11-03, which may still be
-// waiting to be flushed
-const flowMsgsInDateLegacy = "msgsin:date:"
 
 // flowRunsStartedScope is the daily count of runs started in a flow, e.g. runs:started@2026-11-03. Each run is counted
 // once, on the day it started, whatever happens to it later.
@@ -181,12 +176,8 @@ func tallyRetentionFor(owner tallyOwner, scope string) time.Duration {
 
 // tallyDay returns the day which a daily tally scope ends with, or the given default if the scope isn't a daily one.
 // Expiries are counted from it so that they don't depend on when a tally happens to be written.
-func tallyDay(owner tallyOwner, scope string, def time.Time) time.Time {
-	i := strings.LastIndex(scope, "@")
-	if i < 0 && owner == tallyOwnerFlow && strings.HasPrefix(scope, flowMsgsInDateLegacy) {
-		i = len(flowMsgsInDateLegacy) - 1
-	}
-	if i >= 0 {
+func tallyDay(scope string, def time.Time) time.Time {
+	if i := strings.LastIndex(scope, "@"); i >= 0 {
 		if day, err := time.Parse(time.DateOnly, scope[i+1:]); err == nil {
 			return day
 		}
@@ -327,7 +318,7 @@ func (s *TallyStore) Write(ctx context.Context, id int64, amounts map[string]int
 
 		var expires sql.NullString
 		if retention := tallyRetentionFor(key.owner, key.scope); retention != 0 {
-			expiry := tallyDay(key.owner, key.scope, today).Add(retention)
+			expiry := tallyDay(key.scope, today).Add(retention)
 			if expiry.Before(today) {
 				continue // already past retention
 			}
