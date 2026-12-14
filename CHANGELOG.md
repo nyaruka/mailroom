@@ -1,3 +1,6 @@
+## v26.3.195 (2026-12-14)
+ * Stop writing is_active on broadcasts
+
 ## v26.3.194 (2026-12-14)
  * Make service requests for real sessions as tasks would, but within the sprint
 
