@@ -14,6 +14,7 @@ import (
 	"github.com/nyaruka/goflow/excellent/tools"
 	"github.com/nyaruka/goflow/excellent/types"
 	"github.com/nyaruka/goflow/flows"
+	"github.com/nyaruka/goflow/flows/engine"
 	"github.com/nyaruka/goflow/flows/resumes"
 	"github.com/nyaruka/goflow/flows/triggers"
 	"github.com/nyaruka/mailroom/v26/core/goflow"
@@ -150,6 +151,9 @@ func triggerFlow(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets,
 	if err != nil {
 		return nil, 0, fmt.Errorf("error starting session: %w", err)
 	}
+	if sprint, err = engine.MakeRequests(ctx, session, sprint); err != nil {
+		return nil, 0, fmt.Errorf("error making service requests: %w", err)
+	}
 
 	err = handleSimulationEvents(ctx, rt.DB, oa, sprint.Events())
 	if err != nil {
@@ -263,6 +267,9 @@ func handleResume(ctx context.Context, rt *runtime.Runtime, r *resumeRequest) (a
 	sprint, err := session.Resume(ctx, resume)
 	if err != nil {
 		return nil, 0, err
+	}
+	if sprint, err = engine.MakeRequests(ctx, session, sprint); err != nil {
+		return nil, 0, fmt.Errorf("error making service requests: %w", err)
 	}
 
 	err = handleSimulationEvents(ctx, rt.DB, oa, sprint.Events())
