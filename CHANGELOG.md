@@ -1,3 +1,8 @@
+## v26.3.196 (2026-12-14)
+ * Make service requests that sessions suspend at as tasks, within the same sprint
+ * Respond with an error when a service response can't be read, and test requests across a resume
+ * Regenerate test database dump without msgs_broadcast.is_active
+
 ## v26.3.195 (2026-12-14)
  * Stop writing is_active on broadcasts
 
