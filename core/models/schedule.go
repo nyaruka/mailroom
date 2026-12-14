@@ -155,7 +155,7 @@ func (s *Schedule) GetRepeatDaysOfWeek() ([]time.Weekday, error) {
 // DeleteWithTarget deactivates this schedule along with its associated broadcast or flow start
 func (s *Schedule) DeleteWithTarget(ctx context.Context, tx *sql.Tx) error {
 	if s.Broadcast != nil {
-		if _, err := tx.ExecContext(ctx, `UPDATE msgs_broadcast SET is_active = FALSE, schedule_id = NULL WHERE id = $1`, s.Broadcast.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE msgs_broadcast SET is_active = FALSE, deleted_on = NOW(), schedule_id = NULL WHERE id = $1`, s.Broadcast.ID); err != nil {
 			return fmt.Errorf("error deactivating scheduled broadcast: %w", err)
 		}
 	} else if s.Trigger != nil {
