@@ -20,7 +20,7 @@ import (
 // an LLM service which never responds, only returning once its context is done
 type slowLLMService struct{}
 
-func (s *slowLLMService) Response(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
+func (s *slowLLMService) Generate(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
 	<-ctx.Done()
 	return nil, &ai.ServiceError{Message: ctx.Err().Error(), Code: ai.ErrorUnknown, Instructions: instructions, Input: input}
 }

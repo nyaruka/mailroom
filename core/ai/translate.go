@@ -42,7 +42,7 @@ func TranslateByPrompt(ctx context.Context, svc flows.ModelService, source, targ
 			return nil, fmt.Errorf("error marshaling input: %w", err)
 		}
 
-		resp, err := svc.Response(ctx, instructions, string(input), maxTokens)
+		resp, err := svc.Generate(ctx, instructions, string(input), maxTokens)
 		if err != nil {
 			return nil, err
 		}

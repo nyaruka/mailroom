@@ -79,7 +79,7 @@ func New(rt *runtime.Runtime, m *models.LLM, c *http.Client) (flows.ModelService
 	}, nil
 }
 
-func (s *service) Response(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
+func (s *service) Generate(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
 	resp, _, err := s.respond(ctx, instructions, input, maxTokens, false)
 	return resp, err
 }

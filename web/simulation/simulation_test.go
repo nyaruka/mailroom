@@ -294,7 +294,7 @@ func TestSimulateEmail(t *testing.T) {
 	evts := simulate()
 	assert.Nil(t, findEvent(evts, "email_sent"))
 	if errEvt := findEvent(evts, "error"); assert.NotNil(t, errEvt) {
-		assert.Equal(t, "workspace has no SMTP settings for sending email", errEvt["text"])
+		assert.Equal(t, "Unable to send email: workspace has no SMTP settings for sending email", errEvt["text"])
 	}
 
 	// once granted the feature, sending is faked
