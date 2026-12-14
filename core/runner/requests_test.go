@@ -1,10 +1,14 @@
 package runner_test
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/goflow/assets"
+	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/flows/requests"
 	"github.com/nyaruka/mailroom/v26/core/goflow"
@@ -54,3 +58,46 @@ func TestDoServiceRequest(t *testing.T) {
 	engineResponse = svcs.Do(ctx, oa.SessionAssets(), other)
 	assert.Equal(t, &flows.ServiceError{Text: "no such model 8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1"}, engineResponse.Error)
 }
+
+func TestServiceRequestor(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	svcs := goflow.Engine(rt).Services()
+	requestor := runner.NewServiceRequestor(rt)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	// a request is made as a task, and its result read back
+	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
+	result, err := requestor(ctx, svcs, oa.SessionAssets(), request)
+	assert.NoError(t, err)
+	assert.IsType(t, &core.ModelResponse{}, result)
+
+	// as is an error
+	_, err = requestor(ctx, svcs, oa.SessionAssets(), requests.NewModelGenerate(assets.NewModelReference("8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1", "Gone"), "Reverse", "Hello", 100))
+	assert.Equal(t, &flows.ServiceError{Text: "no such model 8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1"}, err)
+
+	// whereas a request which can't be written as a task is made directly
+	unwritable := &unwritableRequest{}
+	result, err = requestor(ctx, svcs, oa.SessionAssets(), unwritable)
+	assert.NoError(t, err)
+	assert.Equal(t, "made directly", result)
+	assert.True(t, unwritable.made)
+}
+
+// a request which can't be written as JSON
+type unwritableRequest struct {
+	made bool
+}
+
+func (r *unwritableRequest) Type() string { return "unwritable" }
+
+func (r *unwritableRequest) Do(context.Context, flows.Services, flows.SessionAssets) (any, error) {
+	r.made = true
+	return "made directly", nil
+}
+
+func (r *unwritableRequest) ReadResult(json.RawMessage) (any, error) { return nil, nil }
+
+func (r *unwritableRequest) MarshalJSON() ([]byte, error) { return nil, errors.New("can't be written") }
