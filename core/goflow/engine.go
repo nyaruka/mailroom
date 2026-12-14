@@ -35,7 +35,7 @@ var emailFactory func(*runtime.Runtime, bool) engine.EmailServiceFactory
 var modelFactory func(*runtime.Runtime) engine.ModelServiceFactory
 var airtimeFactory func(*runtime.Runtime) engine.AirtimeServiceFactory
 var webhookFactory func(*runtime.Runtime, map[string]string) engine.WebhookServiceFactory
-var serviceRequestDoer func(*runtime.Runtime) engine.ServiceRequestDoer
+var serviceRequestor func(*runtime.Runtime) engine.ServiceRequestor
 var llmPrompts map[string]*template.Template
 
 func Reset() {
@@ -75,9 +75,9 @@ func RegisterWebhookServiceFactory(f func(*runtime.Runtime, map[string]string) e
 	webhookFactory = f
 }
 
-// RegisterServiceRequestDoer can be used by outside callers to register what does service requests for real sessions
-func RegisterServiceRequestDoer(f func(*runtime.Runtime) engine.ServiceRequestDoer) {
-	serviceRequestDoer = f
+// RegisterServiceRequestor can be used by outside callers to register what makes service requests for real sessions
+func RegisterServiceRequestor(f func(*runtime.Runtime) engine.ServiceRequestor) {
+	serviceRequestor = f
 }
 
 // RegisterAirtimeServiceFactory can be used by outside callers to register a airtime serivce factory
@@ -122,8 +122,8 @@ func Engine(rt *runtime.Runtime) flows.Engine {
 			WithCheckSendable(checkSendable(rt)).
 			WithClaimURN(claimURN(rt))
 
-		if serviceRequestDoer != nil {
-			b.WithServiceRequestDoer(serviceRequestDoer(rt))
+		if serviceRequestor != nil {
+			b.WithServiceRequestor(serviceRequestor(rt))
 		}
 
 		eng = b.Build()

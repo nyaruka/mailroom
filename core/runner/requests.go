@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	goflow.RegisterServiceRequestDoer(serviceRequestDoer)
+	goflow.RegisterServiceRequestor(serviceRequestor)
 }
 
 // ServiceRequestTask is a service request as a task carries it, so that it can be done by whichever worker picks it up
@@ -53,10 +53,10 @@ func DoServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Servi
 	return responseJSON, nil
 }
 
-// does service requests for real sessions as they'll be done when they're asynchronous, as tasks which are written,
+// makes service requests for real sessions as they'll be made when they're asynchronous, as tasks which are written,
 // done and read back, but still within the sprint. If a request can't be written or done as a task, it's done
 // directly instead and the error is logged, so that sessions behave the same either way.
-func serviceRequestDoer(rt *runtime.Runtime) engine.ServiceRequestDoer {
+func serviceRequestor(rt *runtime.Runtime) engine.ServiceRequestor {
 	return func(ctx context.Context, svcs flows.Services, sa flows.SessionAssets, request flows.ServiceRequest) (any, error) {
 		log := slog.With("comp", "service requests", "type", request.Type())
 
