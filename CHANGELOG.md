@@ -1,3 +1,6 @@
+## v26.3.193 (2026-12-14)
+ * Update to goflow v0.306.1
+
 ## v26.3.192 (2026-12-14)
  * Set deleted_on on broadcasts deactivated when their one-off schedule fires
 
