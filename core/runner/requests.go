@@ -9,14 +9,9 @@ import (
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/flows/engine"
 	"github.com/nyaruka/goflow/flows/requests"
-	"github.com/nyaruka/mailroom/v26/core/goflow"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
-
-func init() {
-	goflow.RegisterServiceRequestor(NewServiceRequestor)
-}
 
 // ServiceRequestTask is a service request as a task carries it, so that it can be done by whichever worker picks it up
 type ServiceRequestTask struct {
@@ -37,53 +32,55 @@ func DoServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Servi
 		return nil, fmt.Errorf("error reading request: %w", err)
 	}
 
-	response := &flows.ServiceResponse{}
-
-	result, err := request.Do(ctx, svcs, oa.SessionAssets())
-	if err != nil {
-		response.Error = flows.AsServiceError(err)
-	} else {
-		response.Result = result
-	}
-
-	responseJSON, err := json.Marshal(response)
+	responseJSON, err := json.Marshal(flows.DoRequest(ctx, svcs, oa.SessionAssets(), request))
 	if err != nil {
 		return json.Marshal(&flows.ServiceResponse{Error: &flows.ServiceError{Text: fmt.Sprintf("error writing response: %s", err)}})
 	}
 	return responseJSON, nil
 }
 
-// NewServiceRequestor creates a requestor which makes service requests for real sessions as they'll be made when
-// they're asynchronous, as tasks which are written, done and read back, but still within the sprint. If a request can't
-// be written or done as a task, it's made directly instead and the error is logged, so that it's never lost.
-func NewServiceRequestor(rt *runtime.Runtime) engine.ServiceRequestor {
-	return func(ctx context.Context, svcs flows.Services, sa flows.SessionAssets, request flows.ServiceRequest) (any, error) {
-		log := slog.With("comp", "service requests", "type", request.Type())
+// makes the given service request as it'll be made when requests are asynchronous, as a task which is written, done
+// and read back, but still within the sprint. If the request can't be written or done as a task, it's made directly
+// instead and the error is logged, so that it's never lost.
+func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Services, sa flows.SessionAssets, request flows.ServiceRequest) *flows.ServiceResponse {
+	log := slog.With("comp", "service requests", "type", request.Type())
 
-		oa := sa.Source().(*models.OrgAssets)
-
-		requestJSON, err := json.Marshal(request)
-		if err != nil {
-			log.Error("error writing service request", "error", err)
-			return request.Do(ctx, svcs, sa)
-		}
-
-		responseJSON, err := DoServiceRequest(ctx, rt, svcs, &ServiceRequestTask{OrgID: oa.OrgID(), Request: requestJSON})
-		if err != nil {
-			log.Error("error doing service request as a task", "error", err)
-			return request.Do(ctx, svcs, sa)
-		}
-
-		// the request has been done now, so if its response can't be read, that's the error it has
-		response, err := requests.ReadResponse(request, responseJSON)
-		if err != nil {
-			log.Error("error reading service response", "error", err)
-			return nil, fmt.Errorf("error reading response: %w", err)
-		}
-
-		if response.Error != nil {
-			return nil, response.Error
-		}
-		return response.Result, nil
+	requestJSON, err := json.Marshal(request)
+	if err != nil {
+		log.Error("error writing service request", "error", err)
+		return flows.DoRequest(ctx, svcs, sa, request)
 	}
+
+	oa := sa.Source().(*models.OrgAssets)
+
+	responseJSON, err := DoServiceRequest(ctx, rt, svcs, &ServiceRequestTask{OrgID: oa.OrgID(), Request: requestJSON})
+	if err != nil {
+		log.Error("error doing service request as a task", "error", err)
+		return flows.DoRequest(ctx, svcs, sa, request)
+	}
+
+	// the request has been made now, so if its response can't be read, it can't be made again and the flow is
+	// continued as if it had failed
+	response, err := requests.ReadResponse(request, responseJSON)
+	if err != nil {
+		log.Error("error reading service response", "error", err)
+		return &flows.ServiceResponse{Error: flows.NewServiceError(fmt.Sprintf("error reading response: %s", err), "")}
+	}
+	return response
+}
+
+// makes each service request the given session is suspended at and continues it with the response, until it's no
+// longer suspended, returning the given sprint joined with the parts which followed it
+func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.Session, sprint flows.Sprint) (flows.Sprint, error) {
+	for pending := session.PendingRequest(); pending != nil; pending = session.PendingRequest() {
+		response := makeServiceRequest(ctx, rt, session.Engine().Services(), session.Assets(), pending.Request)
+
+		next, err := session.Respond(ctx, pending.UUID, response)
+		if err != nil {
+			return nil, err
+		}
+
+		sprint = engine.JoinSprints(sprint, next)
+	}
+	return sprint, nil
 }

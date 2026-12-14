@@ -213,6 +213,10 @@ func (s *Scene) StartSession(ctx context.Context, rt *runtime.Runtime, oa *model
 		return fmt.Errorf("error starting contact %s in flow %s: %w", s.ContactUUID(), trigger.Flow().UUID, err)
 	}
 
+	if sprint, err = respondToRequests(ctx, rt, session, sprint); err != nil {
+		return fmt.Errorf("error responding to service requests for session %s: %w", session.UUID(), err)
+	}
+
 	if err := s.addSprint(ctx, rt, oa, session, sprint, false); err != nil {
 		return fmt.Errorf("error adding events for session %s: %w", session.UUID(), err)
 	}
@@ -264,6 +268,10 @@ func (s *Scene) ResumeSession(ctx context.Context, rt *runtime.Runtime, oa *mode
 	sprint, err := fs.Resume(ctx, resume)
 	if err != nil {
 		return fmt.Errorf("error resuming flow: %w", err)
+	}
+
+	if sprint, err = respondToRequests(ctx, rt, fs, sprint); err != nil {
+		return fmt.Errorf("error responding to service requests for session %s: %w", session.UUID, err)
 	}
 
 	if err := s.addSprint(ctx, rt, oa, fs, sprint, true); err != nil {
