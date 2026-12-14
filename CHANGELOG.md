@@ -1,3 +1,6 @@
+## v26.3.192 (2026-12-14)
+ * Set deleted_on on broadcasts deactivated when their one-off schedule fires
+
 ## v26.3.191 (2026-12-11)
  * Drop handling of the old form of daily msgsin flow tallies
 
