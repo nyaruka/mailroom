@@ -71,7 +71,7 @@ func TestFireSchedules(t *testing.T) {
 
 	// the one-off schedules should de deleted and their broadcast and trigger deactivated
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM schedules_schedule WHERE id = $1`, s1).Returns(0)
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_broadcast WHERE id = $1 AND NOT is_active AND deleted_on IS NOT NULL`, b1.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_broadcast WHERE id = $1 AND deleted_on IS NOT NULL`, b1.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM schedules_schedule WHERE id = $1`, s3).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM triggers_trigger WHERE id = $1 AND deleted_on IS NOT NULL`, t1).Returns(1)
 

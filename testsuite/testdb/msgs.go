@@ -125,8 +125,8 @@ func InsertBroadcast(t *testing.T, rt *runtime.Runtime, org *Org, uuid core.Broa
 
 	var id models.BroadcastID
 	err := rt.DB.Get(&id,
-		`INSERT INTO msgs_broadcast(uuid, org_id, base_language, translations, schedule_id, status, created_on, modified_on, created_by_id, modified_by_id, is_active)
-		VALUES($1, $2, $3, $4, $5, 'P', NOW(), NOW(), 1, 1, TRUE) RETURNING id`, uuid, org.ID, baseLanguage, models.JSONB[core.BroadcastTranslations]{V: translations}, schedID,
+		`INSERT INTO msgs_broadcast(uuid, org_id, base_language, translations, schedule_id, status, created_on, modified_on, created_by_id, modified_by_id)
+		VALUES($1, $2, $3, $4, $5, 'P', NOW(), NOW(), 1, 1) RETURNING id`, uuid, org.ID, baseLanguage, models.JSONB[core.BroadcastTranslations]{V: translations}, schedID,
 	)
 	require.NoError(t, err)
 
