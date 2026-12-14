@@ -22,7 +22,7 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/nyaruka/ezconf v0.9.0
 	github.com/nyaruka/gocommon v1.102.0
-	github.com/nyaruka/goflow v0.306.1
+	github.com/nyaruka/goflow v0.306.2-0.20261214155332-68a2d6538e9b
 	github.com/nyaruka/null/v3 v3.1.0
 	github.com/nyaruka/vkutil v0.31.0
 	github.com/openai/openai-go/v3 v3.111.0
