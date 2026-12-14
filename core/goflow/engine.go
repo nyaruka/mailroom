@@ -35,6 +35,7 @@ var emailFactory func(*runtime.Runtime, bool) engine.EmailServiceFactory
 var modelFactory func(*runtime.Runtime) engine.ModelServiceFactory
 var airtimeFactory func(*runtime.Runtime) engine.AirtimeServiceFactory
 var webhookFactory func(*runtime.Runtime, map[string]string) engine.WebhookServiceFactory
+var serviceRequestor func(*runtime.Runtime) engine.ServiceRequestor
 var llmPrompts map[string]*template.Template
 
 func Reset() {
@@ -74,6 +75,11 @@ func RegisterWebhookServiceFactory(f func(*runtime.Runtime, map[string]string) e
 	webhookFactory = f
 }
 
+// RegisterServiceRequestor can be used by outside callers to register what makes service requests for real sessions
+func RegisterServiceRequestor(f func(*runtime.Runtime) engine.ServiceRequestor) {
+	serviceRequestor = f
+}
+
 // RegisterAirtimeServiceFactory can be used by outside callers to register a airtime serivce factory
 // for use by the engine
 func RegisterLLMPrompts(p map[string]*template.Template) {
@@ -98,7 +104,7 @@ func Engine(rt *runtime.Runtime) flows.Engine {
 			"X-Mailroom-Mode": "normal",
 		}
 
-		eng = engine.NewBuilder().
+		b := engine.NewBuilder().
 			WithHTTPClient(rt.HTTP.Engine).
 			WithWebhookServiceFactory(webhookFactory(rt, webhookHeaders)).
 			WithModelServiceFactory(modelFactory(rt)).
@@ -114,8 +120,13 @@ func Engine(rt *runtime.Runtime) flows.Engine {
 			WithWebhookLimits(256*1024, rt.Config.WebhooksMaxBodyBytes).
 			WithLLMPrompts(llmPrompts).
 			WithCheckSendable(checkSendable(rt)).
-			WithClaimURN(claimURN(rt)).
-			Build()
+			WithClaimURN(claimURN(rt))
+
+		if serviceRequestor != nil {
+			b.WithServiceRequestor(serviceRequestor(rt))
+		}
+
+		eng = b.Build()
 	})
 
 	return eng
