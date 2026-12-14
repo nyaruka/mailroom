@@ -95,7 +95,7 @@ func TestService(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, svc)
 
-	resp, err := svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err := svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.EqualError(t, err, "OpenAI API error: 401 Unauthorized")
 	var serr *ai.ServiceError
 	if assert.ErrorAs(t, err, &serr) {
@@ -103,14 +103,14 @@ func TestService(t *testing.T) {
 	}
 	assert.Nil(t, resp)
 
-	resp, err = svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err = svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.EqualError(t, err, "OpenAI API error: 429 Too Many Requests")
 	if assert.ErrorAs(t, err, &serr) {
 		assert.Equal(t, ai.ErrorRateLimit, serr.Code)
 	}
 	assert.Nil(t, resp)
 
-	resp, err = svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err = svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.NoError(t, err)
 	assert.Equal(t, "Hola mundo", resp.Output)
 	assert.Equal(t, int64(36), resp.Tokens.Input)
@@ -267,13 +267,13 @@ func TestReasoningModel(t *testing.T) {
 	svc, err := openai.New(rt, oa.LLMByID(llm.ID), client)
 	require.NoError(t, err)
 
-	resp, err := svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err := svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	require.NoError(t, err)
 	assert.Equal(t, "Hola mundo", resp.Output)
 	assert.Contains(t, requestBody(t, mocks, 0), `"reasoning":{"effort":"none"}`)
 
 	// output token limit reached before any output
-	resp, err = svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err = svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.EqualError(t, err, "response incomplete with no output: max_output_tokens")
 	var serr *ai.ServiceError
 	if assert.ErrorAs(t, err, &serr) {

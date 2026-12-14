@@ -67,7 +67,7 @@ type promptService struct {
 	maxTokens    int
 }
 
-func (s *promptService) Response(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
+func (s *promptService) Generate(ctx context.Context, instructions, input string, maxTokens int) (*core.ModelResponse, error) {
 	s.instructions, s.input, s.maxTokens = instructions, input, maxTokens
 	if s.err != nil {
 		return nil, s.err

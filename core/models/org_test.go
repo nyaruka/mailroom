@@ -3,12 +3,14 @@ package models_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/nyaruka/gocommon/i18n"
+	"github.com/nyaruka/goflow/core/events"
 	"github.com/nyaruka/goflow/envs"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/utils"
@@ -205,14 +207,25 @@ func TestWebhookServiceFactory(t *testing.T) {
 		return svc
 	}
 
+	// whether the service refuses a call to the given URL - the request's context is already cancelled so that an
+	// allowed call never reaches the network
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	isBlocked := func(svc flows.WebhookService, u *url.URL) bool {
+		req, err := http.NewRequestWithContext(cancelled, "GET", u.String(), nil)
+		require.NoError(t, err)
+		_, err = svc.Call(req)
+		return err != nil && flows.AsServiceError(err).Code == events.ErrorCodeURLBlocked
+	}
+
 	// by default an org can't call the blocked domains
 	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
 	require.NoError(t, err)
 
 	svc := webhookService(oa)
-	assert.True(t, svc.IsBlocked(blocked))
-	assert.True(t, svc.IsBlocked(blockedSub))
-	assert.False(t, svc.IsBlocked(allowed))
+	assert.True(t, isBlocked(svc, blocked))
+	assert.True(t, isBlocked(svc, blockedSub))
+	assert.False(t, isBlocked(svc, allowed))
 
 	// but an org with the feature can
 	rt.DB.MustExec(`UPDATE orgs_org SET features = '{"unrestricted_webhooks"}' WHERE id = $1`, testdb.Org1.ID)
@@ -222,15 +235,15 @@ func TestWebhookServiceFactory(t *testing.T) {
 	require.NoError(t, err)
 
 	svc = webhookService(oa)
-	assert.False(t, svc.IsBlocked(blocked))
-	assert.False(t, svc.IsBlocked(blockedSub))
-	assert.False(t, svc.IsBlocked(allowed))
+	assert.False(t, isBlocked(svc, blocked))
+	assert.False(t, isBlocked(svc, blockedSub))
+	assert.False(t, isBlocked(svc, allowed))
 
 	// which doesn't affect other orgs
 	oa, err = models.GetOrgAssets(ctx, rt, testdb.Org2.ID)
 	require.NoError(t, err)
 
-	assert.True(t, webhookService(oa).IsBlocked(blocked))
+	assert.True(t, isBlocked(webhookService(oa), blocked))
 }
 
 func TestStoreAttachment(t *testing.T) {

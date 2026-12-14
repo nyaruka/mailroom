@@ -49,7 +49,7 @@ func TestService(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, svc)
 
-	resp, err := svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err := svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.ErrorContains(t, err, "Unauthorized")
 	var serr *ai.ServiceError
 	if assert.ErrorAs(t, err, &serr) {
@@ -57,7 +57,7 @@ func TestService(t *testing.T) {
 	}
 	assert.Nil(t, resp)
 
-	resp, err = svc.Response(ctx, "translate to Spanish", "Hello world", 1000)
+	resp, err = svc.Generate(ctx, "translate to Spanish", "Hello world", 1000)
 	assert.ErrorContains(t, err, "Too Many Requests")
 	if assert.ErrorAs(t, err, &serr) {
 		assert.Equal(t, ai.ErrorRateLimit, serr.Code)
