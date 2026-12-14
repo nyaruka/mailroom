@@ -1,3 +1,6 @@
+## v26.3.194 (2026-12-14)
+ * Make service requests for real sessions as tasks would, but within the sprint
+
 ## v26.3.193 (2026-12-14)
  * Update to goflow v0.306.1
 
