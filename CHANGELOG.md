@@ -1,3 +1,8 @@
+## v26.3.197 (2026-12-15)
+ * Store sessions suspended at service requests as active
+ * Restore the stubbed respond with t.Cleanup in tests
+ * Update test database dump
+
 ## v26.3.196 (2026-12-14)
  * Make service requests that sessions suspend at as tasks, within the same sprint
  * Respond with an error when a service response can't be read, and test requests across a resume
