@@ -84,22 +84,21 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		scene.AttachPreCommitHook(hooks.UpdateRuns, updateRuns)
 	}
 
+	// a session suspended at a service request is still the contact's current session, but its sprint hasn't ended
 	sessionIsWaiting := scene.Session.Status() == flows.SessionStatusWaiting
+	sessionIsActive := scene.Session.Status() == flows.SessionStatusActive
 	currentFlowChanged := false
 
-	// get flow that contact is now waiting in
+	// get flow that contact is now waiting in, or suspended in
 	var waitingFlow *models.Flow
-	for _, run := range scene.Session.Runs() {
-		if run.Status() == core.RunStatusWaiting {
-			waitingFlow = run.Flow().Asset().(*models.Flow)
-			break
-		}
+	if run := models.CurrentRun(scene.Session); run != nil {
+		waitingFlow = run.Flow().Asset().(*models.Flow)
 	}
 
 	// if we're in a flow type that can wait, then contact current flow has potentially changed
 	if scene.Session.Type() != flows.FlowTypeMessagingBackground {
 		var waitingSessionUUID core.SessionUUID
-		if sessionIsWaiting {
+		if sessionIsWaiting || sessionIsActive {
 			waitingSessionUUID = scene.Session.UUID()
 		}
 
@@ -130,8 +129,8 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		scene.AttachPostCommitHook(hooks.IndexContacts, event)
 	}
 
-	if scene.DBCall != nil {
-		if scene.Session.Status() != flows.SessionStatusWaiting {
+	if scene.DBCall != nil && !sessionIsActive {
+		if !sessionIsWaiting {
 			scene.AttachPreCommitHook(hooks.UpdateCallStatus, models.CallStatusCompleted)
 		} else if scene.Sprint.IsInitial() {
 			scene.AttachPreCommitHook(hooks.UpdateCallStatus, models.CallStatusInProgress)
@@ -139,27 +138,9 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 	}
 
 	if scene.Session.Status() != flows.SessionStatusFailed {
-		newFires, timeout := calculateFires(oa, scene.ContactID(), scene.Session, scene.Sprint, scene.Sprint.IsInitial())
+		newFires, delFires, timeout := sprintFires(oa, scene)
 
 		scene.WaitTimeout = timeout // used by post commit hooks
-
-		delFires := hooks.DeleteFiresNone
-		if scene.Sprint.IsInitial() {
-			// we've started a new session
-			if sessionIsWaiting {
-				// and reached a wait
-				delFires = hooks.DeleteFiresAll // TODO are we over-deleting fires for new waiting sessions?
-			}
-		} else {
-			// we've resumed an existing session
-			if sessionIsWaiting {
-				// and hit another wait
-				delFires = hooks.DeleteFiresWaits
-			} else {
-				// and completed
-				delFires = hooks.DeleteFiresAll
-			}
-		}
 
 		scene.AttachPreCommitHook(hooks.InsertContactFires, hooks.FiresSet{Create: newFires, Delete: delFires})
 		scene.AttachPreCommitHook(hooks.InsertFlowStats, event)
@@ -169,6 +150,36 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		scene.AttachPostCommitHook(hooks.PublishFlowActivity, event)
 	}
 	return nil
+}
+
+// sprintFires works out the fires to create and delete for the given scene's sprint, and any wait timeout to pass to
+// courier
+func sprintFires(oa *models.OrgAssets, scene *runner.Scene) ([]*models.ContactFire, hooks.DeleteFires, time.Duration) {
+	initial := scene.Sprint.IsInitial()
+
+	switch scene.Session.Status() {
+	case flows.SessionStatusActive:
+		// the sprint carries on once its service request is responded to, so the only fires done with are those of the
+		// wait it was resumed from, if any
+		if initial {
+			return nil, hooks.DeleteFiresNone, 0
+		}
+		return nil, hooks.DeleteFiresWaits, 0
+
+	case flows.SessionStatusWaiting:
+		newFires, timeout := calculateFires(oa, scene.ContactID(), scene.Session, scene.Sprint, initial)
+		if initial {
+			return newFires, hooks.DeleteFiresAll, timeout // TODO are we over-deleting fires for new waiting sessions?
+		}
+		return newFires, hooks.DeleteFiresWaits, timeout
+
+	default:
+		newFires, timeout := calculateFires(oa, scene.ContactID(), scene.Session, scene.Sprint, initial)
+		if initial {
+			return newFires, hooks.DeleteFiresNone, timeout
+		}
+		return newFires, hooks.DeleteFiresAll, timeout
+	}
 }
 
 // segmentTallies gets the tally amounts which count the flow segments taken in the given sprint

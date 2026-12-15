@@ -11,7 +11,9 @@ import (
 	"github.com/nyaruka/gocommon/random"
 	"github.com/nyaruka/goflow/assets"
 	"github.com/nyaruka/goflow/core"
+	"github.com/nyaruka/goflow/core/events"
 	"github.com/nyaruka/goflow/flows"
+	"github.com/nyaruka/goflow/flows/resumes"
 	"github.com/nyaruka/goflow/test"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/runtime"
@@ -218,7 +220,9 @@ func TestInterruptContacts(t *testing.T) {
 	}}, tallies)
 	require.NoError(t, tx.Commit())
 
-	// Bob's run is active rather than waiting, which is still exited and its tallies moved from that status
+	// Bob's session is suspended at a service request, so it's active with an active run, which is still interrupted
+	// and its run's tallies moved from that status
+	rt.DB.MustExec(`UPDATE flows_flowsession SET status = 'A' WHERE uuid = $1`, session3UUID)
 	rt.DB.MustExec(`UPDATE flows_flowrun SET status = 'A' WHERE uuid = $1`, run3UUID)
 
 	tx = rt.DB.MustBegin()
@@ -265,4 +269,34 @@ func insertSessionAndRun(t *testing.T, rt *runtime.Runtime, contact *testdb.Cont
 func assertSessionAndRunStatus(t *testing.T, rt *runtime.Runtime, sessionUUID core.SessionUUID, status models.SessionStatus) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Columns(map[string]any{"status": string(status)})
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowrun WHERE session_uuid = $1`, sessionUUID).Columns(map[string]any{"status": string(status)})
+}
+
+func TestCurrentRun(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "../runner/testdata/service_requests.json")
+	flow := testFlows[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	// a session suspended at a service request is in the run making it
+	_, suspended, _ := test.NewSessionBuilder().WithAssets(oa.SessionAssets()).WithFlow(flow.UUID).
+		WithContact(testdb.Bob.UUID, core.ContactID(testdb.Bob.ID), "Bob", "eng", "").KeepSuspended().MustBuild()
+	require.Equal(t, flows.SessionStatusActive, suspended.Status())
+	assert.Equal(t, suspended.Runs()[0], models.CurrentRun(suspended))
+
+	// a waiting session is in its waiting run
+	_, waiting, _ := test.NewSessionBuilder().WithAssets(oa.SessionAssets()).WithFlow(flow.UUID).
+		WithContact(testdb.Bob.UUID, core.ContactID(testdb.Bob.ID), "Bob", "eng", "").MustBuild()
+	require.Equal(t, flows.SessionStatusWaiting, waiting.Status())
+	assert.Equal(t, waiting.Runs()[0], models.CurrentRun(waiting))
+
+	// and an ended session isn't in one
+	sprint, err := waiting.Resume(ctx, resumes.NewMsg(events.NewMsgReceived(core.NewMsgIn("", nil, "hello", nil, "", nil), "", "")))
+	require.NoError(t, err)
+	ended, _, err := test.MakeRequests(ctx, waiting, sprint)
+	require.NoError(t, err)
+	require.Equal(t, flows.SessionStatusCompleted, ended.Status())
+	assert.Nil(t, models.CurrentRun(ended))
 }

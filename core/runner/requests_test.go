@@ -126,3 +126,51 @@ func (r *unreadableRequest) ReadResult(json.RawMessage) (any, error) {
 }
 
 func (r *unreadableRequest) MarshalJSON() ([]byte, error) { return json.Marshal(r.ModelGenerate) }
+
+func TestCommitSuspended(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "testdata/service_requests.json")
+	flow := testFlows[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	restore := runner.LeaveSuspended()
+
+	// a new session suspended at its first request is stored as active, and is the contact's current session
+	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	annSession := scenes[0].SessionUUID()
+
+	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended, current_flow_uuid::text FROM flows_flowsession WHERE uuid = $1`, annSession).
+		Columns(map[string]any{"status": "A", "not_ended": true, "current_flow_uuid": string(flow.UUID)})
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowrun WHERE session_uuid = $1`, annSession).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT current_session_uuid::text, current_flow_uuid::text FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).
+		Columns(map[string]any{"current_session_uuid": string(annSession), "current_flow_uuid": string(flow.UUID)})
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Ann.ID).Returns(0)
+
+	// and can be interrupted
+	_, _, err = runner.InterruptWithLock(ctx, rt, oa, []models.ContactID{testdb.Ann.ID}, nil, flows.SessionStatusInterrupted)
+	require.NoError(t, err)
+
+	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended FROM flows_flowsession WHERE uuid = $1`, annSession).
+		Columns(map[string]any{"status": "I", "not_ended": false})
+	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns(nil)
+
+	// a session which waits, with requests made, gets its wait and session expiration fires
+	restore()
+	scenes = testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Bob}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	bobSession := scenes[0].SessionUUID()
+
+	assertdb.Query(t, rt.DB, `SELECT string_agg(fire_type, '' ORDER BY fire_type) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Bob.ID).Returns("ES")
+
+	// and when it's resumed and suspended again, the resumed wait's fires go but the session's expiration stays
+	defer runner.LeaveSuspended()()
+	testsuite.ResumeSession(t, rt, oa, testdb.Bob, "hello")
+
+	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended FROM flows_flowsession WHERE uuid = $1`, bobSession).
+		Columns(map[string]any{"status": "A", "not_ended": true})
+	assertdb.Query(t, rt.DB, `SELECT current_session_uuid::text FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns(string(bobSession))
+	assertdb.Query(t, rt.DB, `SELECT string_agg(fire_type, '' ORDER BY fire_type) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Bob.ID).Returns("S")
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Bob.ID).Returns(1)
+}
