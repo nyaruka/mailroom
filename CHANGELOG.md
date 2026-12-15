@@ -1,3 +1,6 @@
+## v26.3.199 (2026-12-15)
+ * Don't hang up ended calls when expiring voice sessions, and tolerate rejected hangups
+
 ## v26.3.198 (2026-12-15)
  * Add a contact task which continues a session with a service response
  * Fail a voice session given a response, and test sessions whose flow is gone
