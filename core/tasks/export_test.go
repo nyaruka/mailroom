@@ -23,3 +23,11 @@ func MockFailServiceSession(fn func(context.Context, *runtime.Runtime, *models.O
 	failServiceSession = fn
 	return func() { failServiceSession = ctasks.FailServiceSession }
 }
+
+// MockRespond replaces how responses are handled until the returned function is called
+func MockRespond(fn func(context.Context, *runtime.Runtime, *models.OrgAssets, models.ContactID, *ctasks.ServiceResponded) error) func() {
+	respond = fn
+	return func() { respond = ctasks.Respond }
+}
+
+var WithRetries = withRetries

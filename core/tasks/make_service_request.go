@@ -61,21 +61,12 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 	ctx = context.WithoutCancel(ctx)
 	task := &ProcessContactQueue{ContactID: t.ContactID, Response: responded}
 
-	var err error
-	for attempt := range maxResponseQueueAttempts {
-		if attempt > 0 {
-			time.Sleep(responseQueueRetryWait)
-		}
-		if err = Queue(ctx, rt, rt.Queues.Realtime, oa.OrgID(), task, false); err == nil {
-			return nil
-		}
+	queue := func() error { return Queue(ctx, rt, rt.Queues.Realtime, oa.OrgID(), task, false) }
+	if err := withRetries(3, time.Second, queue); err != nil {
+		return fmt.Errorf("error queuing service response: %w", err)
 	}
-	return fmt.Errorf("error queuing service response: %w", err)
+	return nil
 }
-
-const maxResponseQueueAttempts = 3
-
-const responseQueueRetryWait = time.Second
 
 // makes the request and returns its response, which is an error if it couldn't be made, since anything else would
 // leave the session suspended with nothing to continue it

@@ -261,3 +261,40 @@ func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
 	assert.Equal(t, 3, failures)
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 }
+
+func TestProcessContactQueueFailsSessionOnResponsePanics(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
+	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
+
+	restore := tasks.MockRespond(func(context.Context, *runtime.Runtime, *models.OrgAssets, models.ContactID, *ctasks.ServiceResponded) error {
+		panic("boom")
+	})
+	defer restore()
+
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+
+	// perform tasks as a worker does, recovering from panics, until there are none left
+	runs := 0
+	for ; runs < 10; runs++ {
+		task, err := rt.Queues.Realtime.Pop(ctx, vc)
+		require.NoError(t, err)
+		if task == nil {
+			break
+		}
+		func() {
+			defer func() { recover() }()
+			tasks.Perform(ctx, rt, task)
+		}()
+		require.NoError(t, rt.Queues.Realtime.Done(ctx, vc, task))
+	}
+
+	// a panic counts as a try, so after three the session is failed rather than the response being tried forever
+	assert.Equal(t, 4, runs)
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("F")
+}

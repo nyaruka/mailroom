@@ -26,9 +26,9 @@ func init() {
 // ProcessContactQueue is the task to flag that a contact has tasks, which can also carry a response to a service
 // request, to be handled before the contact's queued tasks
 type ProcessContactQueue struct {
-	ContactID          models.ContactID         `json:"contact_id"`
-	Response           *ctasks.ServiceResponded `json:"response,omitempty"`
-	ResponseErrorCount int                      `json:"response_error_count,omitempty"`
+	ContactID        models.ContactID         `json:"contact_id"`
+	Response         *ctasks.ServiceResponded `json:"response,omitempty"`
+	ResponseAttempts int                      `json:"response_attempts,omitempty"`
 }
 
 func (t *ProcessContactQueue) Type() string {
@@ -53,7 +53,7 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 	drained := false
 	defer func() {
 		if !drained {
-			retry := &ProcessContactQueue{ContactID: t.ContactID, Response: t.Response, ResponseErrorCount: t.ResponseErrorCount}
+			retry := &ProcessContactQueue{ContactID: t.ContactID, Response: t.Response, ResponseAttempts: t.ResponseAttempts}
 
 			// use background context because ctx may have been cancelled by the task timeout
 			if err := Queue(context.Background(), rt, rt.Queues.Realtime, oa.OrgID(), retry, false); err != nil {
@@ -119,10 +119,15 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 
 		// while the contact's session is suspended at a service request, its tasks are put back at the front, keeping
 		// their order, and we stop without nudging again, leaving them for the task which carries the response to drain.
-		// Only a worker holding the contact's lock pushes to the front, so nothing can get ahead of them.
+		// Only a worker holding the contact's lock pushes to the front, so nothing can get ahead of them. If the session
+		// was suspended by a response we just handled, the contact may have no pending nudge, so this push nudges once,
+		// and the worker that wakes finds the session still suspended and stops in the same way.
 		if errors.Is(err, ctasks.ErrSuspended) {
-			if err := pushContactTask(context.WithoutCancel(ctx), rt, oa.OrgID(), t.ContactID, event, true); err != nil {
-				log.Error("error requeuing contact event while session is suspended", "error", err)
+			pushBack := func() error {
+				return pushContactTask(context.WithoutCancel(ctx), rt, oa.OrgID(), t.ContactID, event, true)
+			}
+			if err := withRetries(3, 100*time.Millisecond, pushBack); err != nil {
+				log.Error("error requeuing contact event while session is suspended, event lost", "error", err)
 			}
 			drained = true
 			return nil
@@ -158,48 +163,53 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 	}
 }
 
-// handles the response this task carries, returning whether to go on and drain the contact's queue. A response which
-// errors is retried, up to a limit, after which its session is failed, since it would otherwise be left suspended with
-// the contact's queue parked. Failing it is retried too, up to a limit, after which it's left to request recovery.
+// handles the response this task carries, returning whether to go on and drain the contact's queue. A response is
+// tried up to a limit, after which its session is failed, since it would otherwise be left suspended with the contact's
+// queue parked. Failing it is tried up to a limit too, after which it's left to request recovery. Tries are counted
+// before they're made, so that one which panics or times out, and so never returns, counts too.
 func (t *ProcessContactQueue) handleResponse(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets) bool {
 	log := slog.With("contact", t.ContactID, "session_uuid", t.Response.SessionUUID, "request_uuid", t.Response.RequestUUID)
 
-	if t.ResponseErrorCount < maxResponseErrors {
+	if t.ResponseAttempts < maxResponseAttempts {
+		t.ResponseAttempts++
+
 		start := time.Now()
-		err := ctasks.Respond(ctx, rt, oa, t.ContactID, t.Response)
+		err := respond(ctx, rt, oa, t.ContactID, t.Response)
 
 		rt.Stats.RecordContactTask(ctasks.TypeServiceResponded, int(oa.OrgID()), time.Since(start), time.Since(t.Response.RespondedOn), err != nil)
 
 		if err == nil {
-			t.Response, t.ResponseErrorCount = nil, 0
+			t.Response, t.ResponseAttempts = nil, 0
 			return true
 		}
-
-		t.ResponseErrorCount++
-		if t.ResponseErrorCount < maxResponseErrors {
-			log.Error("error handling service response", "error", err, "error_count", t.ResponseErrorCount)
+		if t.ResponseAttempts < maxResponseAttempts {
+			log.Error("error handling service response", "error", err, "attempts", t.ResponseAttempts)
 			return false
 		}
 
 		log.Error("error handling service response, failing session", "error", err)
 	}
 
+	t.ResponseAttempts++
+
 	if err := failServiceSession(ctx, rt, oa, t.ContactID, t.Response.SessionUUID); err != nil {
-		t.ResponseErrorCount++
-		if t.ResponseErrorCount < maxResponseErrors*2 {
-			log.Error("error failing session after service response errors", "error", err, "error_count", t.ResponseErrorCount)
+		if t.ResponseAttempts < maxResponseAttempts*2 {
+			log.Error("error failing session after service response errors", "error", err, "attempts", t.ResponseAttempts)
 			return false
 		}
 
 		log.Error("error failing session after service response errors, giving up", "error", err)
 	}
 
-	t.Response, t.ResponseErrorCount = nil, 0
+	t.Response, t.ResponseAttempts = nil, 0
 	return true
 }
 
 // the number of times a response is tried before its session is failed, and failing it is tried as many times again
-const maxResponseErrors = 3
+const maxResponseAttempts = 3
+
+// handles responses, replaced in tests
+var respond = ctasks.Respond
 
 // fails the session of a response which couldn't be handled, replaced in tests
 var failServiceSession = ctasks.FailServiceSession
