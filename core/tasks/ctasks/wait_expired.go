@@ -2,6 +2,7 @@ package ctasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -66,15 +67,22 @@ func (t *WaitExpired) Perform(ctx context.Context, rt *runtime.Runtime, oa *mode
 			return fmt.Errorf("error loading call for voice session: %w", err)
 		}
 
-		// hang up our call
-		clog, err := ivr.HangupCall(ctx, rt, call)
-		if err != nil {
-			return fmt.Errorf("error hanging up call for voice session: %w", err)
-		}
+		// a call which has already ended, e.g. because the caller hung up, can't be hung up and providers reject trying
+		if !call.IsEnded() {
+			clog, err := ivr.HangupCall(ctx, rt, call)
 
-		if clog != nil {
-			if _, err := rt.Dynamo.Main.Queue(clog); err != nil {
-				return fmt.Errorf("error queuing IVR channel log to writer: %w", err)
+			if clog != nil {
+				if _, err := rt.Dynamo.Main.Queue(clog); err != nil {
+					return fmt.Errorf("error queuing IVR channel log to writer: %w", err)
+				}
+			}
+
+			if err != nil {
+				// a rejected hangup is recorded in the channel log, and retrying won't change the provider's mind
+				if !errors.Is(err, ivr.ErrHangupRejected) {
+					return fmt.Errorf("error hanging up call for voice session: %w", err)
+				}
+				log.Warn("provider rejected hangup of call for voice session", "call_uuid", call.UUID(), "error", err)
 			}
 		}
 
