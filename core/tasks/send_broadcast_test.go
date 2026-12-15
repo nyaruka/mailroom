@@ -376,3 +376,30 @@ func TestSendBroadcastTaskSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_broadcast WHERE id = $1`, bcast2.ID).Returns("F")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg`).Returns(0)
 }
+
+func TestSendBroadcastTaskNonPersistentLimit(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	defer func(l int) { tasks.NonPersistentBroadcastLimit = l }(tasks.NonPersistentBroadcastLimit)
+	tasks.NonPersistentBroadcastLimit = 2
+
+	contactIDs := []models.ContactID{testdb.Ann.ID, testdb.Bob.ID, testdb.Cat.ID}
+	newBroadcast := func(text string) *models.Broadcast {
+		return models.NewBroadcast(testdb.Org1.ID, core.BroadcastTranslations{"eng": {Text: text}}, "eng", false, nil, contactIDs, nil, "", models.NoExclusions, testdb.Admin.ID)
+	}
+
+	// a non-persistent broadcast is truncated to the limit
+	err := tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: newBroadcast("flow")}, false)
+	require.NoError(t, err)
+
+	// a persistent broadcast isn't
+	persisted := newBroadcast("persisted")
+	require.NoError(t, models.InsertBroadcast(ctx, rt.DB, persisted))
+	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: persisted}, false)
+	require.NoError(t, err)
+
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'flow'`).Returns(2)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'persisted'`).Returns(3)
+}

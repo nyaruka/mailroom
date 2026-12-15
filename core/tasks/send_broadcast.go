@@ -22,6 +22,10 @@ const (
 	broadcastBatchSize = 100
 )
 
+// NonPersistentBroadcastLimit caps the recipients of a broadcast created by a flow, which has no record a user could
+// review before it sends.
+var NonPersistentBroadcastLimit = 1000
+
 func init() {
 	RegisterType(TypeSendBroadcast, func() Task { return &SendBroadcast{} })
 }
@@ -64,6 +68,12 @@ func (t *SendBroadcast) Perform(ctx context.Context, rt *runtime.Runtime, oa *mo
 }
 
 func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, bcast *models.Broadcast) error {
+	// resolve one past the limit so we can tell when it truncates
+	limit := -1
+	if bcast.ID == models.NilBroadcastID {
+		limit = NonPersistentBroadcastLimit + 1
+	}
+
 	contactIDs, createdContactIDs, err := search.ResolveRecipients(ctx, rt, oa, bcast.CreatedByID, nil, &search.Recipients{
 		ContactIDs:      bcast.ContactIDs,
 		GroupIDs:        bcast.GroupIDs,
@@ -71,9 +81,14 @@ func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 		Query:           string(bcast.Query),
 		Exclusions:      bcast.Exclusions,
 		ExcludeGroupIDs: nil,
-	}, -1)
+	}, limit)
 	if err != nil {
 		return fmt.Errorf("error resolving broadcast recipients: %w", err)
+	}
+
+	if limit >= 0 && len(contactIDs) > NonPersistentBroadcastLimit {
+		slog.Warn("truncating non-persistent broadcast", "org_id", bcast.OrgID, "limit", NonPersistentBroadcastLimit)
+		contactIDs = contactIDs[:NonPersistentBroadcastLimit]
 	}
 
 	// mark our broadcast as queued
@@ -87,11 +102,6 @@ func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 			return fmt.Errorf("error marking broadcast as sent: %w", err)
 		}
 		return nil
-	}
-
-	// TODO remove once we decide whether to not add an actual limit
-	if bcast.ID == models.NilBroadcastID && len(contactIDs) > 100 {
-		slog.Error("non-persistent broadcast to more than 100 contacts", "count", len(contactIDs), "org_id", bcast.OrgID)
 	}
 
 	// batches will be processed in the throttled queue unless we're a single contact
