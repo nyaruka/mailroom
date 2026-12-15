@@ -52,7 +52,7 @@ func TestServiceResponded(t *testing.T) {
 	}
 
 	respond := func(uuid flows.ServiceRequestUUID, responseJSON []byte) {
-		testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
+		testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
 		assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
 	}
 
@@ -122,7 +122,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 			rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = NULL WHERE id = $1`, c.ID)
 		}
 
-		testsuite.QueueContactTask(t, rt, testdb.Org1, c, task)
+		testsuite.QueueServiceResponse(t, rt, testdb.Org1, c, task)
 		testsuite.FlushTasks(t, rt)
 	}
 
@@ -152,7 +152,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	testdb.InsertFlowRun(t, rt, testdb.Org1, voiceSession, testdb.Bob, testdb.IVRFlow, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, voiceSession, testdb.IVRFlow.UUID)
 
-	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: voiceSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: voiceSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, voiceSession).
@@ -165,7 +165,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	_, err = models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
 	require.NoError(t, err)
 
-	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: annSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: annSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, annSession).

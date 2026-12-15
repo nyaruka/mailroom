@@ -32,6 +32,13 @@ func QueueContactTask(t *testing.T, rt *runtime.Runtime, org *testdb.Org, contac
 	require.NoError(t, err)
 }
 
+// QueueServiceResponse queues the given response to be handled for the given contact, as the task that makes its
+// request does
+func QueueServiceResponse(t *testing.T, rt *runtime.Runtime, org *testdb.Org, contact *testdb.Contact, response *ctasks.ServiceResponded) {
+	err := tasks.Queue(t.Context(), rt, rt.Queues.Realtime, org.ID, &tasks.ProcessContactQueue{ContactID: contact.ID, Response: response}, false)
+	require.NoError(t, err)
+}
+
 func CurrentTasks(t *testing.T, rt *runtime.Runtime, qname string) map[models.OrgID][]*runtime.QueuedTask {
 	vc := rt.VK.Get()
 	defer vc.Close()

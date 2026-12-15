@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -120,6 +121,12 @@ func countCreatedContact(ctx context.Context, rt *runtime.Runtime, oa *models.Or
 	models.IncrementContactTallies(ctx, rt, oa.OrgID(), models.ContactSourceInbound, 1, mc.CreatedOn())
 }
 
+// ErrSuspended is returned by Perform for a task which wasn't performed because the contact's session is suspended at
+// a service request, and so has to wait for the response to be handled first
+var ErrSuspended = errors.New("contact's session is suspended at a service request")
+
+// Perform performs the given contact task, unless the contact's session is suspended at a service request, since the
+// task could then change how its flow behaves, e.g. a message which triggers a flow would interrupt the session.
 func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactID models.ContactID, task Task) error {
 	contact, err := models.LoadContact(ctx, rt.DB, oa, contactID)
 	if err != nil {
@@ -129,5 +136,28 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 		return fmt.Errorf("error loading contact: %w", err)
 	}
 
+	if contact.CurrentSessionUUID() != "" {
+		status, err := models.GetSessionStatus(ctx, rt.DB, contact.CurrentSessionUUID())
+		if err != nil {
+			return fmt.Errorf("error checking status of contact's session: %w", err)
+		}
+		if status == models.SessionStatusActive {
+			return ErrSuspended
+		}
+	}
+
 	return task.Perform(ctx, rt, oa, contact)
+}
+
+// Respond handles the given response to a service request for the contact
+func Respond(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactID models.ContactID, response *ServiceResponded) error {
+	contact, err := models.LoadContact(ctx, rt.DB, oa, contactID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return fmt.Errorf("error loading contact: %w", err)
+	}
+
+	return response.Perform(ctx, rt, oa, contact)
 }

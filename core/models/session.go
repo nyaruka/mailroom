@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -195,6 +196,19 @@ const sqlSelectSessionByUUID = `
 SELECT uuid, contact_uuid, session_type, status, last_sprint_uuid, current_flow_uuid, output, created_on, ended_on, call_uuid
   FROM flows_flowsession fs
  WHERE uuid = $1`
+
+// GetSessionStatus returns the status of the given session, or an empty status if it doesn't exist
+func GetSessionStatus(ctx context.Context, db DBorTx, uuid core.SessionUUID) (SessionStatus, error) {
+	var status SessionStatus
+	err := db.GetContext(ctx, &status, `SELECT status FROM flows_flowsession WHERE uuid = $1`, uuid)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("error selecting status of session %s: %w", uuid, err)
+	}
+	return status, nil
+}
 
 // GetContactWaitingSession returns the waiting session for the passed in contact if any.
 func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {

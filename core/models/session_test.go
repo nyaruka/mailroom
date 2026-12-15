@@ -139,6 +139,26 @@ func TestEngineSession(t *testing.T) {
 	assert.ErrorContains(t, err, "session call doesn't match provided")
 }
 
+func TestGetSessionStatus(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	waitingUUID := testdb.InsertWaitingSession(t, rt, testdb.Org1, testdb.Ann, models.FlowTypeMessaging, nil, testdb.Favorites)
+	activeUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+
+	for _, tc := range []struct {
+		uuid     core.SessionUUID
+		expected models.SessionStatus
+	}{
+		{waitingUUID, models.SessionStatusWaiting},
+		{activeUUID, models.SessionStatusActive},
+		{"0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", ""},
+	} {
+		status, err := models.GetSessionStatus(ctx, rt.DB, tc.uuid)
+		assert.NoError(t, err)
+		assert.Equal(t, tc.expected, status, "status mismatch for session %s", tc.uuid)
+	}
+}
+
 func TestGetContactWaitingSession(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
