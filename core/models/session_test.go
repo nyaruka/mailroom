@@ -250,9 +250,10 @@ func TestInterruptContacts(t *testing.T) {
 	tx := rt.DB.MustBegin()
 
 	// noop if no contacts
-	tallies, err := models.InterruptContacts(ctx, tx, []*models.Contact{}, flows.SessionStatusInterrupted)
+	tallies, suspended, err := models.InterruptContacts(ctx, tx, []*models.Contact{}, flows.SessionStatusInterrupted)
 	require.NoError(t, err)
 	assert.Empty(t, tallies)
+	assert.Empty(t, suspended)
 	require.NoError(t, tx.Commit())
 
 	assertSessionAndRunStatus(t, rt, session1UUID, models.SessionStatusCompleted)
@@ -270,13 +271,14 @@ func TestInterruptContacts(t *testing.T) {
 
 	tx = rt.DB.MustBegin()
 
-	tallies, err = models.InterruptContacts(ctx, tx, []*models.Contact{ann}, flows.SessionStatusFailed)
+	tallies, suspended, err = models.InterruptContacts(ctx, tx, []*models.Contact{ann}, flows.SessionStatusFailed)
 	require.NoError(t, err)
 	assert.Equal(t, map[models.ContactID]map[string]int64{testdb.Ann.ID: {
 		"F10000|node:ByuVs2HDTg6N0et0gQg_lA": -1,
 		"F10000|status:W":                    -1,
 		"F10000|status:F":                    1,
 	}}, tallies)
+	assert.Empty(t, suspended)
 	require.NoError(t, tx.Commit())
 
 	// Bob's session is suspended at a service request, so it's active with an active run, which is still interrupted
@@ -286,9 +288,10 @@ func TestInterruptContacts(t *testing.T) {
 
 	tx = rt.DB.MustBegin()
 
-	tallies, err = models.InterruptContacts(ctx, tx, []*models.Contact{bob}, flows.SessionStatusInterrupted)
+	tallies, suspended, err = models.InterruptContacts(ctx, tx, []*models.Contact{bob}, flows.SessionStatusInterrupted)
 	require.NoError(t, err)
 	assert.Equal(t, map[models.ContactID]map[string]int64{testdb.Bob.ID: {"F10000|status:A": -1, "F10000|status:I": 1}}, tallies)
+	assert.Equal(t, []models.ContactID{testdb.Bob.ID}, suspended)
 	require.NoError(t, tx.Commit())
 
 	assertSessionAndRunStatus(t, rt, session1UUID, models.SessionStatusCompleted) // wasn't waiting
