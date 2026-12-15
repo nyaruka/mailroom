@@ -383,17 +383,25 @@ func TestSendBroadcastTaskNonPersistentLimit(t *testing.T) {
 	defer func(l int) { tasks.NonPersistentBroadcastLimit = l }(tasks.NonPersistentBroadcastLimit)
 	tasks.NonPersistentBroadcastLimit = 2
 
+	testsuite.IndexContacts(t, rt)
+
 	contactIDs := []models.ContactID{testdb.Ann.ID, testdb.Bob.ID, testdb.Cat.ID}
-	newBroadcast := func(text string) *models.Broadcast {
-		return models.NewBroadcast(testdb.Org1.ID, core.BroadcastTranslations{"eng": {Text: text}}, "eng", false, nil, contactIDs, nil, "", models.NoExclusions, testdb.Admin.ID)
+	newBroadcast := func(text, query string) *models.Broadcast {
+		var ids []models.ContactID
+		if query == "" {
+			ids = contactIDs
+		}
+		return models.NewBroadcast(testdb.Org1.ID, core.BroadcastTranslations{"eng": {Text: text}}, "eng", false, nil, ids, nil, query, models.NoExclusions, testdb.Admin.ID)
 	}
 
-	// a non-persistent broadcast is truncated to the limit
-	err := tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: newBroadcast("flow")}, false)
+	// non-persistent broadcasts are truncated to the limit, whether to explicit contacts or a query
+	err := tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: newBroadcast("flow", "")}, false)
+	require.NoError(t, err)
+	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: newBroadcast("flow query", "name = Ann OR name = Cat OR name = Bob")}, false)
 	require.NoError(t, err)
 
 	// a persistent broadcast isn't
-	persisted := newBroadcast("persisted")
+	persisted := newBroadcast("persisted", "")
 	require.NoError(t, models.InsertBroadcast(ctx, rt.DB, persisted))
 	err = tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.SendBroadcast{Broadcast: persisted}, false)
 	require.NoError(t, err)
@@ -401,5 +409,6 @@ func TestSendBroadcastTaskNonPersistentLimit(t *testing.T) {
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'flow'`).Returns(2)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'flow query'`).Returns(2)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'persisted'`).Returns(3)
 }

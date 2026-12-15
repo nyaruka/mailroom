@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/nyaruka/gocommon/urns"
@@ -94,7 +95,7 @@ func ResolveRecipients(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 			matches = append(matches, c.ID())
 			createdIDs = append(createdIDs, c.ID())
 		}
-		return applyLimit(matches, limit), createdIDs, nil
+		return applyLimit(ctx, rt, oa, matches, createdContacts, createdIDs, limit)
 	}
 
 	if len(includeContacts) > 0 || len(includeGroups) > 0 || recipients.Query != "" {
@@ -124,27 +125,57 @@ func ResolveRecipients(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		}
 	} else if len(createdContacts) > 0 {
 		// excluded created contacts aren't returned to the caller so nothing downstream will index them - do it here
-		contacts := make([]*core.Contact, 0, len(createdContacts))
-		for _, c := range createdContacts {
-			contact, err := c.EngineContact(oa)
-			if err != nil {
-				return nil, nil, fmt.Errorf("error creating engine contact for %s: %w", c.UUID(), err)
-			}
-			contacts = append(contacts, contact)
-		}
-		if err := IndexContacts(ctx, rt, oa, contacts, nil); err != nil {
-			return nil, nil, fmt.Errorf("error indexing created contacts: %w", err)
+		if err := indexCreated(ctx, rt, oa, slices.Collect(maps.Values(createdContacts))); err != nil {
+			return nil, nil, err
 		}
 	}
 
-	return applyLimit(matches, limit), createdIDs, nil
+	return applyLimit(ctx, rt, oa, matches, createdContacts, createdIDs, limit)
 }
 
 // applyLimit caps the resolved contacts at limit, which the search itself can't do alone because explicit and created
-// contacts may not go through it. A limit of -1 means no limit.
-func applyLimit(ids []models.ContactID, limit int) []models.ContactID {
-	if limit >= 0 && len(ids) > limit {
-		return ids[:limit]
+// contacts may not go through it. A limit of -1 means no limit. Created contacts the limit drops aren't returned to the
+// caller so nothing downstream will index them - they're indexed here.
+func applyLimit(
+	ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ids []models.ContactID,
+	createdContacts map[urns.URN]*models.Contact, createdIDs []models.ContactID, limit int,
+) ([]models.ContactID, []models.ContactID, error) {
+	if limit < 0 || len(ids) <= limit {
+		return ids, createdIDs, nil
 	}
-	return ids
+
+	ids = ids[:limit]
+	kept := make(map[models.ContactID]bool, len(ids))
+	for _, id := range ids {
+		kept[id] = true
+	}
+
+	var dropped []*models.Contact
+	for _, c := range createdContacts {
+		if slices.Contains(createdIDs, c.ID()) && !kept[c.ID()] {
+			dropped = append(dropped, c)
+		}
+	}
+	if err := indexCreated(ctx, rt, oa, dropped); err != nil {
+		return nil, nil, err
+	}
+
+	createdIDs = slices.DeleteFunc(createdIDs, func(id models.ContactID) bool { return !kept[id] })
+
+	return ids, createdIDs, nil
+}
+
+func indexCreated(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, created []*models.Contact) error {
+	contacts := make([]*core.Contact, 0, len(created))
+	for _, c := range created {
+		contact, err := c.EngineContact(oa)
+		if err != nil {
+			return fmt.Errorf("error creating engine contact for %s: %w", c.UUID(), err)
+		}
+		contacts = append(contacts, contact)
+	}
+	if err := IndexContacts(ctx, rt, oa, contacts, nil); err != nil {
+		return fmt.Errorf("error indexing created contacts: %w", err)
+	}
+	return nil
 }

@@ -162,3 +162,29 @@ func TestResolveRecipientsIndexesExcludedCreatedContacts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), resp.Count, "expected excluded created contact to be indexed")
 }
+
+func TestResolveRecipientsIndexesTruncatedCreatedContacts(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	// resolve an existing contact and a raw URN with a limit that only leaves room for the existing contact
+	matches, createdIDs, err := search.ResolveRecipients(ctx, rt, oa, testdb.Admin.ID, nil, &search.Recipients{
+		ContactIDs: []models.ContactID{testdb.Bob.ID},
+		URNs:       []urns.URN{"tel:+12345550198"},
+	}, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []models.ContactID{testdb.Bob.ID}, matches)
+	assert.Empty(t, createdIDs)
+
+	// contact is created but dropped by the limit, so it should have been indexed directly
+	rt.ES.Writer.Flush()
+	_, err = rt.ES.Client.Indices.Refresh().Index(rt.Config.ElasticContactsIndex).Do(ctx)
+	require.NoError(t, err)
+
+	src := map[string]any{"query": elastic.Nested("urns", elastic.Term("urns.path.keyword", "+12345550198"))}
+	resp, err := rt.ES.Client.Count().Index(rt.Config.ElasticContactsIndex).Raw(bytes.NewReader(jsonx.MustMarshal(src))).Do(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), resp.Count, "expected truncated created contact to be indexed")
+}
