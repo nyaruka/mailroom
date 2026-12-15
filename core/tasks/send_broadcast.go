@@ -22,6 +22,10 @@ const (
 	broadcastBatchSize = 100
 )
 
+// NonPersistentBroadcastLimit caps the recipients of a broadcast created by a flow, which has no record a user could
+// review before it sends.
+var NonPersistentBroadcastLimit = 1000
+
 func init() {
 	RegisterType(TypeSendBroadcast, func() Task { return &SendBroadcast{} })
 }
@@ -64,6 +68,11 @@ func (t *SendBroadcast) Perform(ctx context.Context, rt *runtime.Runtime, oa *mo
 }
 
 func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, bcast *models.Broadcast) error {
+	limit := -1
+	if bcast.ID == models.NilBroadcastID {
+		limit = NonPersistentBroadcastLimit
+	}
+
 	contactIDs, createdContactIDs, err := search.ResolveRecipients(ctx, rt, oa, bcast.CreatedByID, nil, &search.Recipients{
 		ContactIDs:      bcast.ContactIDs,
 		GroupIDs:        bcast.GroupIDs,
@@ -71,9 +80,15 @@ func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 		Query:           string(bcast.Query),
 		Exclusions:      bcast.Exclusions,
 		ExcludeGroupIDs: nil,
-	}, -1)
+	}, limit)
 	if err != nil {
 		return fmt.Errorf("error resolving broadcast recipients: %w", err)
+	}
+
+	// truncation happens in resolving, which also indexes any created contacts it drops
+	if limit >= 0 && len(contactIDs) >= limit {
+		slog.Warn("non-persistent broadcast reached recipient limit", "org_id", bcast.OrgID, "limit", limit,
+			"group_ids", bcast.GroupIDs, "query", bcast.Query, "urns", len(bcast.URNs))
 	}
 
 	// mark our broadcast as queued
@@ -87,11 +102,6 @@ func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 			return fmt.Errorf("error marking broadcast as sent: %w", err)
 		}
 		return nil
-	}
-
-	// TODO remove once we decide whether to not add an actual limit
-	if bcast.ID == models.NilBroadcastID && len(contactIDs) > 100 {
-		slog.Error("non-persistent broadcast to more than 100 contacts", "count", len(contactIDs), "org_id", bcast.OrgID)
 	}
 
 	// batches will be processed in the throttled queue unless we're a single contact
