@@ -1,3 +1,8 @@
+## v26.3.198 (2026-12-15)
+ * Add a contact task which continues a session with a service response
+ * Fail a voice session given a response, and test sessions whose flow is gone
+ * Update test database dump
+
 ## v26.3.197 (2026-12-15)
  * Store sessions suspended at service requests as active
  * Restore the stubbed respond with t.Cleanup in tests
