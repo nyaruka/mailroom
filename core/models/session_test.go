@@ -153,6 +153,45 @@ func TestGetContactWaitingSession(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, session)
 	assert.Equal(t, sessionUUID, session.UUID)
+
+	// a contact whose current session is suspended at a service request has no waiting session
+	activeUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2 WHERE id = $1`, testdb.Bob.ID, activeUUID)
+	mc, _, _ = testdb.Bob.Load(t, rt, oa)
+
+	session, err = models.GetContactWaitingSession(ctx, rt, oa, mc)
+	assert.NoError(t, err)
+	assert.Nil(t, session)
+}
+
+func TestGetContactActiveSession(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testdb.InsertWaitingSession(t, rt, testdb.Org1, testdb.Ann, models.FlowTypeMessaging, nil, testdb.Favorites)
+	activeUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2 WHERE id = $1`, testdb.Bob.ID, activeUUID)
+
+	oa := testdb.Org1.Load(t, rt)
+	ann, _, _ := testdb.Ann.Load(t, rt, oa)
+	bob, _, _ := testdb.Bob.Load(t, rt, oa)
+	cat, _, _ := testdb.Cat.Load(t, rt, oa)
+
+	session, err := models.GetContactActiveSession(ctx, rt, oa, bob)
+	assert.NoError(t, err)
+	if assert.NotNil(t, session) {
+		assert.Equal(t, activeUUID, session.UUID)
+		assert.Equal(t, models.SessionStatusActive, session.Status)
+	}
+
+	// a waiting session isn't active
+	session, err = models.GetContactActiveSession(ctx, rt, oa, ann)
+	assert.NoError(t, err)
+	assert.Nil(t, session)
+
+	// and neither is no session
+	session, err = models.GetContactActiveSession(ctx, rt, oa, cat)
+	assert.NoError(t, err)
+	assert.Nil(t, session)
 }
 
 func TestIsCurrentSession(t *testing.T) {

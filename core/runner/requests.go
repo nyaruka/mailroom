@@ -59,11 +59,15 @@ func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Ser
 		return flows.DoRequest(ctx, svcs, sa, request)
 	}
 
-	// the request has been made now, so if its response can't be read, it can't be made again and the flow is
-	// continued as if it had failed
+	return readServiceResponse(request, responseJSON)
+}
+
+// reads the response to the given service request. The request has been made by now, so if its response can't be
+// read, it can't be made again and the flow is continued as if it had failed.
+func readServiceResponse(request flows.ServiceRequest, responseJSON []byte) *flows.ServiceResponse {
 	response, err := requests.ReadResponse(request, responseJSON)
 	if err != nil {
-		log.Error("error reading service response", "error", err)
+		slog.Error("error reading service response", "comp", "service requests", "type", request.Type(), "error", err)
 		return &flows.ServiceResponse{Error: flows.NewServiceError(fmt.Sprintf("error reading response: %s", err), "")}
 	}
 	return response
@@ -71,6 +75,15 @@ func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Ser
 
 // responds to the service requests a session is suspended at, replaced in tests to leave sessions suspended
 var respond = respondToRequests
+
+// LeaveSuspended is for tests, and stops sessions being continued past service requests, so that they're committed
+// suspended, until the returned function is called
+func LeaveSuspended() func() {
+	respond = func(_ context.Context, _ *runtime.Runtime, _ flows.Session, sprint flows.Sprint) (flows.Sprint, error) {
+		return sprint, nil
+	}
+	return func() { respond = respondToRequests }
+}
 
 // makes each service request the given session is suspended at and continues it with the response, until it's no
 // longer suspended, returning the given sprint joined with the parts which followed it

@@ -3,6 +3,7 @@ package runner
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -226,43 +227,9 @@ func (s *Scene) StartSession(ctx context.Context, rt *runtime.Runtime, oa *model
 
 // ResumeSession resumes the passed in session
 func (s *Scene) ResumeSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session, resume flows.Resume) error {
-	if s.Sprint != nil {
-		panic("scene already has a sprint")
-	}
-
-	// does the flow this session is part of still exist?
-	_, err := oa.FlowByUUID(session.CurrentFlowUUID)
-	if err != nil {
-		if err == models.ErrNotFound {
-			// if flow doesn't exist, we can't resume, so fail the session
-			slog.Debug("unable to find flow for resume", "contact", s.ContactUUID(), "session", session.UUID, "flow", session.CurrentFlowUUID)
-
-			if err := s.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
-				return fmt.Errorf("error adding interrupt events for unresumable session %s: %w", session.UUID, err)
-			}
-
-			return nil
-		}
-		return fmt.Errorf("error loading session flow %s: %w", session.CurrentFlowUUID, err)
-	}
-
-	// build our flow session
-	fs, err := session.EngineSession(ctx, rt, oa.SessionAssets(), oa.Env(), s.Contact, s.Call)
-	if err != nil {
-		return fmt.Errorf("unable to read session %s: %w", session.UUID, err)
-	}
-
-	// record run modified times prior to resuming so we can figure out which runs are new or updated
-	s.DBSession = session
-	s.PriorRunModifiedOns = make(map[core.RunUUID]time.Time, len(fs.Runs()))
-	s.PriorRunNodes = make(map[core.RunUUID]core.NodeUUID, len(fs.Runs()))
-	s.PriorRunStatuses = make(map[core.RunUUID]core.RunStatus, len(fs.Runs()))
-	for _, r := range fs.Runs() {
-		s.PriorRunModifiedOns[r.UUID()] = r.ModifiedOn()
-		s.PriorRunStatuses[r.UUID()] = r.Status()
-		if node := models.RunCurrentNode(r); node != "" {
-			s.PriorRunNodes[r.UUID()] = node
-		}
+	fs, err := s.loadSession(ctx, rt, oa, session)
+	if err != nil || fs == nil {
+		return err
 	}
 
 	sprint, err := fs.Resume(ctx, resume)
@@ -279,6 +246,84 @@ func (s *Scene) ResumeSession(ctx context.Context, rt *runtime.Runtime, oa *mode
 	}
 
 	return nil
+}
+
+// ErrResponseNotPending is returned when continuing a session with the response to a request it isn't suspended at
+var ErrResponseNotPending = errors.New("session isn't suspended at the service request")
+
+// ContinueSession continues the passed in session, suspended at a service request, with the response to that request
+func (s *Scene) ContinueSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session, requestUUID flows.ServiceRequestUUID, responseJSON []byte) error {
+	fs, err := s.loadSession(ctx, rt, oa, session)
+	if err != nil || fs == nil {
+		return err
+	}
+
+	pending := fs.PendingRequest()
+	if pending == nil || pending.UUID != requestUUID {
+		return ErrResponseNotPending
+	}
+
+	response := readServiceResponse(pending.Request, responseJSON)
+
+	sprint, err := fs.Respond(ctx, requestUUID, response)
+	if err != nil {
+		return fmt.Errorf("error continuing flow: %w", err)
+	}
+
+	if sprint, err = respond(ctx, rt, fs, sprint); err != nil {
+		return fmt.Errorf("error responding to service requests for session %s: %w", session.UUID, err)
+	}
+
+	if err := s.addSprint(ctx, rt, oa, fs, sprint, true); err != nil {
+		return fmt.Errorf("error processing events for session %s: %w", session.UUID, err)
+	}
+
+	return nil
+}
+
+// loads the engine session of the passed in session and records the state of its runs, so that the runs a sprint adds
+// or changes can be found. If the session's flow no longer exists, the session is failed and nil is returned.
+func (s *Scene) loadSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session) (flows.Session, error) {
+	if s.Sprint != nil {
+		panic("scene already has a sprint")
+	}
+
+	// does the flow this session is part of still exist?
+	_, err := oa.FlowByUUID(session.CurrentFlowUUID)
+	if err != nil {
+		if err == models.ErrNotFound {
+			// if flow doesn't exist, the session can't go on, so fail it
+			slog.Debug("unable to find flow for session", "contact", s.ContactUUID(), "session", session.UUID, "flow", session.CurrentFlowUUID)
+
+			if err := s.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
+				return nil, fmt.Errorf("error adding interrupt events for unresumable session %s: %w", session.UUID, err)
+			}
+
+			return nil, nil
+		}
+		return nil, fmt.Errorf("error loading session flow %s: %w", session.CurrentFlowUUID, err)
+	}
+
+	// build our flow session
+	fs, err := session.EngineSession(ctx, rt, oa.SessionAssets(), oa.Env(), s.Contact, s.Call)
+	if err != nil {
+		return nil, fmt.Errorf("unable to read session %s: %w", session.UUID, err)
+	}
+
+	// record run modified times prior to resuming so we can figure out which runs are new or updated
+	s.DBSession = session
+	s.PriorRunModifiedOns = make(map[core.RunUUID]time.Time, len(fs.Runs()))
+	s.PriorRunNodes = make(map[core.RunUUID]core.NodeUUID, len(fs.Runs()))
+	s.PriorRunStatuses = make(map[core.RunUUID]core.RunStatus, len(fs.Runs()))
+	for _, r := range fs.Runs() {
+		s.PriorRunModifiedOns[r.UUID()] = r.ModifiedOn()
+		s.PriorRunStatuses[r.UUID()] = r.Status()
+		if node := models.RunCurrentNode(r); node != "" {
+			s.PriorRunNodes[r.UUID()] = node
+		}
+	}
+
+	return fs, nil
 }
 
 func (s *Scene) ApplyModifier(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mod flows.Modifier, userID models.UserID, via models.Via) error {
