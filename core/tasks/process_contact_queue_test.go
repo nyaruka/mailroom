@@ -2,6 +2,7 @@ package tasks_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/gocommon/uuids"
+	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows/triggers"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
@@ -236,4 +238,26 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 	assert.Equal(t, map[string]int{"handle_contact_event": 3}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("F")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns(nil)
+}
+
+func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
+	_, rt := testsuite.Runtime(t)
+
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
+	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
+
+	failures := 0
+	restore := tasks.MockFailServiceSession(func(context.Context, *runtime.Runtime, *models.OrgAssets, models.ContactID, core.SessionUUID) error {
+		failures++
+		return errors.New("boom")
+	})
+	defer restore()
+
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+
+	// the response is tried three times, then failing its session is tried three times before it's given up on
+	assert.Equal(t, map[string]int{"handle_contact_event": 5}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, 3, failures)
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 }

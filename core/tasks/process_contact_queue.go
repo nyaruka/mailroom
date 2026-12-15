@@ -159,32 +159,50 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 }
 
 // handles the response this task carries, returning whether to go on and drain the contact's queue. A response which
-// errors is retried, up to a limit, after which its session is failed, since it would otherwise be left suspended.
+// errors is retried, up to a limit, after which its session is failed, since it would otherwise be left suspended with
+// the contact's queue parked. Failing it is retried too, up to a limit, after which it's left to request recovery.
 func (t *ProcessContactQueue) handleResponse(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets) bool {
 	log := slog.With("contact", t.ContactID, "session_uuid", t.Response.SessionUUID, "request_uuid", t.Response.RequestUUID)
-	start := time.Now()
 
-	err := ctasks.Respond(ctx, rt, oa, t.ContactID, t.Response)
+	if t.ResponseErrorCount < maxResponseErrors {
+		start := time.Now()
+		err := ctasks.Respond(ctx, rt, oa, t.ContactID, t.Response)
 
-	rt.Stats.RecordContactTask(ctasks.TypeServiceResponded, int(oa.OrgID()), time.Since(start), time.Since(t.Response.RespondedOn), err != nil)
+		rt.Stats.RecordContactTask(ctasks.TypeServiceResponded, int(oa.OrgID()), time.Since(start), time.Since(t.Response.RespondedOn), err != nil)
 
-	if err != nil {
+		if err == nil {
+			t.Response, t.ResponseErrorCount = nil, 0
+			return true
+		}
+
 		t.ResponseErrorCount++
-		if t.ResponseErrorCount < 3 {
+		if t.ResponseErrorCount < maxResponseErrors {
 			log.Error("error handling service response", "error", err, "error_count", t.ResponseErrorCount)
 			return false
 		}
 
 		log.Error("error handling service response, failing session", "error", err)
+	}
 
-		if err := ctasks.FailServiceSession(ctx, rt, oa, t.ContactID, t.Response.SessionUUID); err != nil {
-			log.Error("error failing session after service response errors", "error", err)
+	if err := failServiceSession(ctx, rt, oa, t.ContactID, t.Response.SessionUUID); err != nil {
+		t.ResponseErrorCount++
+		if t.ResponseErrorCount < maxResponseErrors*2 {
+			log.Error("error failing session after service response errors", "error", err, "error_count", t.ResponseErrorCount)
+			return false
 		}
+
+		log.Error("error failing session after service response errors, giving up", "error", err)
 	}
 
 	t.Response, t.ResponseErrorCount = nil, 0
 	return true
 }
+
+// the number of times a response is tried before its session is failed, and failing it is tried as many times again
+const maxResponseErrors = 3
+
+// fails the session of a response which couldn't be handled, replaced in tests
+var failServiceSession = ctasks.FailServiceSession
 
 // QueueContact queues a task for the given contact
 func QueueContact(ctx context.Context, rt *runtime.Runtime, orgID models.OrgID, contactID models.ContactID, task ctasks.Task) error {
