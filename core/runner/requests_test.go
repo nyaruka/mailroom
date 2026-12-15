@@ -28,7 +28,10 @@ func TestDoServiceRequest(t *testing.T) {
 	svcs := goflow.Engine(rt).Services()
 	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
 
-	responseJSON, err := runner.DoServiceRequest(ctx, rt, svcs, &runner.ServiceRequestTask{OrgID: testdb.Org1.ID, Request: jsonx.MustMarshal(request)})
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	responseJSON, err := runner.DoServiceRequest(ctx, svcs, oa, jsonx.MustMarshal(request))
 	require.NoError(t, err)
 
 	response, err := requests.ReadResponse(request, responseJSON)
@@ -38,18 +41,15 @@ func TestDoServiceRequest(t *testing.T) {
 
 	// an error from the service is part of the response
 	other := requests.NewModelGenerate(assets.NewModelReference("8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1", "Gone"), "Reverse", "Hello", 100)
-	responseJSON, err = runner.DoServiceRequest(ctx, rt, svcs, &runner.ServiceRequestTask{OrgID: testdb.Org1.ID, Request: jsonx.MustMarshal(other)})
+	responseJSON, err = runner.DoServiceRequest(ctx, svcs, oa, jsonx.MustMarshal(other))
 	require.NoError(t, err)
 	response, err = requests.ReadResponse(other, responseJSON)
 	require.NoError(t, err)
 	assert.Equal(t, &flows.ServiceError{Text: "no such model 8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1"}, response.Error)
 
 	// whereas a request that can't be done at all is an error
-	_, err = runner.DoServiceRequest(ctx, rt, svcs, &runner.ServiceRequestTask{OrgID: testdb.Org1.ID, Request: []byte(`{"type": "fax"}`)})
+	_, err = runner.DoServiceRequest(ctx, svcs, oa, []byte(`{"type": "fax"}`))
 	assert.EqualError(t, err, "error reading request: unknown type: 'fax'")
-
-	_, err = runner.DoServiceRequest(ctx, rt, svcs, &runner.ServiceRequestTask{OrgID: 999999, Request: jsonx.MustMarshal(request)})
-	assert.ErrorContains(t, err, "error loading org assets")
 }
 
 func TestMakeServiceRequest(t *testing.T) {
@@ -62,22 +62,22 @@ func TestMakeServiceRequest(t *testing.T) {
 
 	// a request is made as a task, and its response read back
 	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
-	response := runner.MakeServiceRequest(ctx, rt, svcs, oa.SessionAssets(), request)
+	response := runner.MakeServiceRequest(ctx, svcs, oa.SessionAssets(), request)
 	assert.Nil(t, response.Error)
 	assert.IsType(t, &core.ModelResponse{}, response.Result)
 
 	// as is an error
-	response = runner.MakeServiceRequest(ctx, rt, svcs, oa.SessionAssets(), requests.NewModelGenerate(assets.NewModelReference("8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1", "Gone"), "Reverse", "Hello", 100))
+	response = runner.MakeServiceRequest(ctx, svcs, oa.SessionAssets(), requests.NewModelGenerate(assets.NewModelReference("8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1", "Gone"), "Reverse", "Hello", 100))
 	assert.Equal(t, &flows.ServiceError{Text: "no such model 8bf5dd75-a5c4-4c18-bc2e-7a6da1f6c8f1"}, response.Error)
 
 	// whereas a request which can't be written as a task is made directly
 	unwritable := &unwritableRequest{}
-	response = runner.MakeServiceRequest(ctx, rt, svcs, oa.SessionAssets(), unwritable)
+	response = runner.MakeServiceRequest(ctx, svcs, oa.SessionAssets(), unwritable)
 	assert.Equal(t, "made directly", response.Result)
 	assert.True(t, unwritable.made)
 
 	// and a request whose response can't be read, having been made, responds with an error rather than being made again
-	response = runner.MakeServiceRequest(ctx, rt, svcs, oa.SessionAssets(), &unreadableRequest{request})
+	response = runner.MakeServiceRequest(ctx, svcs, oa.SessionAssets(), &unreadableRequest{request})
 	assert.Nil(t, response.Result)
 	assert.Equal(t, "error reading response: error reading result of model_generate request: can't be read", response.Error.Text)
 }

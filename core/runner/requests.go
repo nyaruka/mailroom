@@ -13,21 +13,10 @@ import (
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
-// ServiceRequestTask is a service request as a task carries it, so that it can be done by whichever worker picks it up
-type ServiceRequestTask struct {
-	OrgID   models.OrgID    `json:"org_id"`
-	Request json.RawMessage `json:"request"`
-}
-
-// DoServiceRequest does the service request of the given task, with the assets of its org, and returns its response
-// as JSON. An error means the request wasn't done, since once it has been, any error is part of its response.
-func DoServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Services, task *ServiceRequestTask) ([]byte, error) {
-	oa, err := models.GetOrgAssets(ctx, rt, task.OrgID)
-	if err != nil {
-		return nil, fmt.Errorf("error loading org assets: %w", err)
-	}
-
-	request, err := requests.Read(task.Request)
+// DoServiceRequest does the given service request, with the assets of its org, and returns its response as JSON. An
+// error means the request wasn't done, since once it has been, any error is part of its response.
+func DoServiceRequest(ctx context.Context, svcs flows.Services, oa *models.OrgAssets, requestJSON []byte) ([]byte, error) {
+	request, err := requests.Read(requestJSON)
 	if err != nil {
 		return nil, fmt.Errorf("error reading request: %w", err)
 	}
@@ -42,7 +31,7 @@ func DoServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Servi
 // makes the given service request as it'll be made when requests are asynchronous, as a task which is written, done
 // and read back, but still within the sprint. If the request can't be written or done as a task, it's made directly
 // instead and the error is logged, so that it's never lost.
-func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Services, sa flows.SessionAssets, request flows.ServiceRequest) *flows.ServiceResponse {
+func makeServiceRequest(ctx context.Context, svcs flows.Services, sa flows.SessionAssets, request flows.ServiceRequest) *flows.ServiceResponse {
 	log := slog.With("comp", "service requests", "type", request.Type())
 
 	requestJSON, err := json.Marshal(request)
@@ -51,9 +40,7 @@ func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Ser
 		return flows.DoRequest(ctx, svcs, sa, request)
 	}
 
-	oa := sa.Source().(*models.OrgAssets)
-
-	responseJSON, err := DoServiceRequest(ctx, rt, svcs, &ServiceRequestTask{OrgID: oa.OrgID(), Request: requestJSON})
+	responseJSON, err := DoServiceRequest(ctx, svcs, sa.Source().(*models.OrgAssets), requestJSON)
 	if err != nil {
 		log.Error("error doing service request as a task", "error", err)
 		return flows.DoRequest(ctx, svcs, sa, request)
@@ -89,7 +76,7 @@ func LeaveSuspended() func() {
 // longer suspended, returning the given sprint joined with the parts which followed it
 func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.Session, sprint flows.Sprint) (flows.Sprint, error) {
 	for pending := session.PendingRequest(); pending != nil; pending = session.PendingRequest() {
-		response := makeServiceRequest(ctx, rt, session.Engine().Services(), session.Assets(), pending.Request)
+		response := makeServiceRequest(ctx, session.Engine().Services(), session.Assets(), pending.Request)
 
 		next, err := session.Respond(ctx, pending.UUID, response)
 		if err != nil {

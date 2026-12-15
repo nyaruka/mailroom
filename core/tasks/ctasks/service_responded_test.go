@@ -46,7 +46,7 @@ func TestServiceResponded(t *testing.T) {
 		pending := fs.PendingRequest()
 		require.NotNil(t, pending)
 
-		responseJSON, err := runner.DoServiceRequest(ctx, rt, goflow.Engine(rt).Services(), &runner.ServiceRequestTask{OrgID: testdb.Org1.ID, Request: jsonx.MustMarshal(pending.Request)})
+		responseJSON, err := runner.DoServiceRequest(ctx, goflow.Engine(rt).Services(), oa, jsonx.MustMarshal(pending.Request))
 		require.NoError(t, err)
 		return pending, responseJSON
 	}
