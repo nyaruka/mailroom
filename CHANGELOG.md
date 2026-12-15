@@ -1,3 +1,9 @@
+## v26.3.200 (2026-12-15)
+ * Truncate non-persistent broadcasts to 1000 contacts
+ * Add a task which makes a session's service request and queues its response
+ * Respond to a request which panics, and test responding after cancellation
+ * Update to latest goflow
+
 ## v26.3.199 (2026-12-15)
  * Don't hang up ended calls when expiring voice sessions, and tolerate rejected hangups
 
