@@ -292,8 +292,8 @@ func (s *Scene) loadSession(ctx context.Context, rt *runtime.Runtime, oa *models
 	_, err := oa.FlowByUUID(session.CurrentFlowUUID)
 	if err != nil {
 		if err == models.ErrNotFound {
-			// if flow doesn't exist, we can't resume, so fail the session
-			slog.Debug("unable to find flow for resume", "contact", s.ContactUUID(), "session", session.UUID, "flow", session.CurrentFlowUUID)
+			// if flow doesn't exist, the session can't go on, so fail it
+			slog.Debug("unable to find flow for session", "contact", s.ContactUUID(), "session", session.UUID, "flow", session.CurrentFlowUUID)
 
 			if err := s.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
 				return nil, fmt.Errorf("error adding interrupt events for unresumable session %s: %w", session.UUID, err)
