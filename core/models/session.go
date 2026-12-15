@@ -293,7 +293,7 @@ UPDATE contacts_contact
 // this for contacts that have such sessions and to ensure they are batched appropriately. Returns by contact the tally amounts
 // which remove the exited runs from the nodes they were at and move them to their new status, to be incremented once the
 // transaction is committed, and the contacts whose sessions were active, i.e. suspended at a service request.
-func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, []ContactID, error) {
+func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, map[ContactID]bool, error) {
 	dbStatus := sessionStatusMap[status]
 	runStatus := RunStatus(dbStatus) // session status codes are subset of run status codes
 
@@ -316,7 +316,7 @@ func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, st
 	}
 	defer rows.Close()
 
-	var suspended []ContactID
+	suspended := make(map[ContactID]bool)
 	for rows.Next() {
 		var sessionUUID core.SessionUUID
 		var oldStatus SessionStatus
@@ -324,7 +324,7 @@ func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, st
 			return nil, nil, fmt.Errorf("error scanning exited session: %w", err)
 		}
 		if oldStatus == SessionStatusActive {
-			suspended = append(suspended, bySession[sessionUUID])
+			suspended[bySession[sessionUUID]] = true
 		}
 	}
 	if err := rows.Err(); err != nil {

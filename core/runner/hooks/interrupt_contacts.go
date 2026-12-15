@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"slices"
 
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/mailroom/v26/core/models"
@@ -52,7 +51,7 @@ func (h *interruptContacts) Execute(ctx context.Context, rt *runtime.Runtime, tx
 			i := byContact[c.ID()]
 			clear(i.Tallies)
 			maps.Copy(i.Tallies, tallies[c.ID()])
-			i.WasSuspended = slices.Contains(suspended, c.ID())
+			i.WasSuspended = suspended[c.ID()]
 		}
 	}
 

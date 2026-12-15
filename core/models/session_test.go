@@ -291,7 +291,7 @@ func TestInterruptContacts(t *testing.T) {
 	tallies, suspended, err = models.InterruptContacts(ctx, tx, []*models.Contact{bob}, flows.SessionStatusInterrupted)
 	require.NoError(t, err)
 	assert.Equal(t, map[models.ContactID]map[string]int64{testdb.Bob.ID: {"F10000|status:A": -1, "F10000|status:I": 1}}, tallies)
-	assert.Equal(t, []models.ContactID{testdb.Bob.ID}, suspended)
+	assert.Equal(t, map[models.ContactID]bool{testdb.Bob.ID: true}, suspended)
 	require.NoError(t, tx.Commit())
 
 	assertSessionAndRunStatus(t, rt, session1UUID, models.SessionStatusCompleted) // wasn't waiting
