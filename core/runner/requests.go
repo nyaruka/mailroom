@@ -69,6 +69,9 @@ func makeServiceRequest(ctx context.Context, rt *runtime.Runtime, svcs flows.Ser
 	return response
 }
 
+// responds to the service requests a session is suspended at, replaced in tests to leave sessions suspended
+var respond = respondToRequests
+
 // makes each service request the given session is suspended at and continues it with the response, until it's no
 // longer suspended, returning the given sprint joined with the parts which followed it
 func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.Session, sprint flows.Sprint) (flows.Sprint, error) {

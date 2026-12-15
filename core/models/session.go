@@ -22,6 +22,7 @@ import (
 type SessionStatus string
 
 const (
+	SessionStatusActive      SessionStatus = "A" // suspended mid-sprint at a service request
 	SessionStatusWaiting     SessionStatus = "W"
 	SessionStatusCompleted   SessionStatus = "C"
 	SessionStatusExpired     SessionStatus = "X"
@@ -30,6 +31,7 @@ const (
 )
 
 var sessionStatusMap = map[flows.SessionStatus]SessionStatus{
+	flows.SessionStatusActive:      SessionStatusActive,
 	flows.SessionStatusWaiting:     SessionStatusWaiting,
 	flows.SessionStatusCompleted:   SessionStatusCompleted,
 	flows.SessionStatusFailed:      SessionStatusFailed,
@@ -66,20 +68,48 @@ func NewSession(oa *OrgAssets, fs flows.Session, sprint flows.Sprint, call *Call
 		s.CallUUID = call.UUID()
 	}
 
-	if s.Status != SessionStatusWaiting {
+	if s.Status != SessionStatusWaiting && s.Status != SessionStatusActive {
 		now := time.Now()
 		s.EndedOn = &now
 	}
 
-	for _, r := range fs.Runs() {
-		// if this run is waiting, save it as the current flow
-		if r.Status() == core.RunStatusWaiting && r.Flow() != nil {
-			s.CurrentFlowUUID = r.FlowReference().UUID
-			break
+	s.CurrentFlowUUID = currentFlowUUID(fs)
+
+	return s
+}
+
+// CurrentRun gets the run a session is waiting in or, if it's suspended at a service request, the run making it
+func CurrentRun(fs flows.Session) flows.Run {
+	var current flows.Run
+
+	switch fs.Status() {
+	case flows.SessionStatusWaiting:
+		for _, r := range fs.Runs() {
+			if r.Status() == core.RunStatusWaiting {
+				current = r
+				break
+			}
+		}
+	case flows.SessionStatusActive:
+		// runs are in the order they were started, so the last active one is the innermost
+		for _, r := range fs.Runs() {
+			if r.Status() == core.RunStatusActive {
+				current = r
+			}
 		}
 	}
 
-	return s
+	if current == nil || current.Flow() == nil {
+		return nil
+	}
+	return current
+}
+
+func currentFlowUUID(fs flows.Session) assets.FlowUUID {
+	if r := CurrentRun(fs); r != nil {
+		return r.FlowReference().UUID
+	}
+	return ""
 }
 
 // EngineSession creates a flow session for the passed in session object
@@ -114,21 +144,12 @@ func (s *Session) Update(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, 
 	s.Status = sessionStatusMap[fs.Status()]
 	s.LastSprintUUID = sprint.UUID()
 
-	if s.Status != SessionStatusWaiting {
+	if s.Status != SessionStatusWaiting && s.Status != SessionStatusActive {
 		now := time.Now()
 		s.EndedOn = &now
 	}
 
-	// run through our runs to figure out our current flow
-	s.CurrentFlowUUID = ""
-
-	for _, r := range fs.Runs() {
-		// if this run is waiting, save it as the current flow
-		if r.Status() == core.RunStatusWaiting && r.Flow() != nil {
-			s.CurrentFlowUUID = r.FlowReference().UUID
-			break
-		}
-	}
+	s.CurrentFlowUUID = currentFlowUUID(fs)
 
 	dbs := &dbSession{
 		UUID:            s.UUID,
@@ -223,7 +244,7 @@ func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 const sqlInterruptSessions = `
 UPDATE flows_flowsession
    SET status = $2, ended_on = NOW(), current_flow_uuid = NULL
- WHERE uuid = ANY($1) AND status = 'W'`
+ WHERE uuid = ANY($1) AND status IN ('A', 'W')`
 
 // the old status is read from a locked subquery as RETURNING only sees the updated row
 const sqlInterruptSessionRuns = `
@@ -238,8 +259,8 @@ UPDATE contacts_contact
    SET current_session_uuid = NULL, current_flow_uuid = NULL
  WHERE id = ANY($1) AND current_session_uuid = ANY($2)`
 
-// InterruptContacts interrupts the waiting sessions for the given contacts. It's on the caller to only call this for
-// contacts that have waiting sessions and to ensure they are batched appropriately. Returns by contact the tally amounts
+// InterruptContacts interrupts the waiting or active sessions for the given contacts. It's on the caller to only call
+// this for contacts that have such sessions and to ensure they are batched appropriately. Returns by contact the tally amounts
 // which remove the exited runs from the nodes they were at and move them to their new status, to be incremented once the
 // transaction is committed.
 func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, error) {
