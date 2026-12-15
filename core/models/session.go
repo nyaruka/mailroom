@@ -198,6 +198,16 @@ SELECT uuid, contact_uuid, session_type, status, last_sprint_uuid, current_flow_
 
 // GetContactWaitingSession returns the waiting session for the passed in contact if any.
 func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
+	return getContactSession(ctx, rt, mc, SessionStatusWaiting)
+}
+
+// GetContactActiveSession returns the session the passed in contact is in if it's suspended at a service request.
+func GetContactActiveSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
+	return getContactSession(ctx, rt, mc, SessionStatusActive)
+}
+
+// gets the contact's current session if it has the given status
+func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, status SessionStatus) (*Session, error) {
 	uuid := mc.CurrentSessionUUID()
 	if uuid == "" {
 		return nil, nil
@@ -221,9 +231,12 @@ func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 		return nil, fmt.Errorf("error scanning session: %w", err)
 	}
 
-	// ignore and log if this session somehow isn't for this contact or isn't waiting
-	if dbs.ContactUUID != mc.UUID() || dbs.Status != SessionStatusWaiting {
-		slog.Error("session is not a waiting session for the contact", "session", uuid, "contact", mc.UUID())
+	// ignore and log if this session somehow isn't for this contact
+	if dbs.ContactUUID != mc.UUID() {
+		slog.Error("session is not a session of the contact", "session", uuid, "contact", mc.UUID())
+		return nil, nil
+	}
+	if dbs.Status != status {
 		return nil, nil
 	}
 
