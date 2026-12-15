@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows"
@@ -47,10 +48,21 @@ func (t *MakeServiceRequest) WithAssets() models.Refresh {
 }
 
 func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
-	responded := &ctasks.ServiceResponded{SessionUUID: t.SessionUUID, RequestUUID: t.RequestUUID, Response: t.doRequest(ctx, rt, oa)}
+	responded := &ctasks.ServiceResponded{
+		SessionUUID: t.SessionUUID,
+		RequestUUID: t.RequestUUID,
+		Response:    t.doRequest(ctx, rt, oa),
+		RespondedOn: dates.Now(),
+	}
 
-	// the request has been made, so its response is queued even if the request took this task to its timeout
-	if err := pushContactTask(context.WithoutCancel(ctx), rt, oa.OrgID(), t.ContactID, ctasks.Encode(responded, 0), true); err != nil {
+	// the response is carried by a task which drains the contact's queue, so that it's handled before anything queued
+	// for the contact. The request has been made, so that's queued even if the request took this task to its timeout,
+	// and retried, since a response that's lost leaves its session suspended.
+	ctx = context.WithoutCancel(ctx)
+	task := &ProcessContactQueue{ContactID: t.ContactID, Response: responded}
+
+	queue := func() error { return Queue(ctx, rt, rt.Queues.Realtime, oa.OrgID(), task, false) }
+	if err := withRetries(3, time.Second, queue); err != nil {
 		return fmt.Errorf("error queuing service response: %w", err)
 	}
 	return nil

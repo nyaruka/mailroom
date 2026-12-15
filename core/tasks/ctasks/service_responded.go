@@ -2,10 +2,12 @@ package ctasks
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows"
@@ -16,15 +18,14 @@ import (
 
 const TypeServiceResponded = "service_responded"
 
-func init() {
-	RegisterType(TypeServiceResponded, func() Task { return &ServiceResponded{} })
-}
-
-// ServiceResponded continues a session suspended at a service request with the response to that request
+// ServiceResponded continues a session suspended at a service request with the response to that request. It isn't
+// queued for the contact like other contact tasks, but carried by the task which drains the contact's queue, so that
+// it's handled before anything else queued for the contact.
 type ServiceResponded struct {
 	SessionUUID core.SessionUUID         `json:"session_uuid" validate:"required"`
 	RequestUUID flows.ServiceRequestUUID `json:"request_uuid" validate:"required"`
 	Response    json.RawMessage          `json:"response"     validate:"required"`
+	RespondedOn time.Time                `json:"responded_on"`
 }
 
 func (t *ServiceResponded) Type() string {
@@ -61,10 +62,7 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 	if session.SessionType == models.FlowTypeVoice {
 		log.Error("failing voice session suspended at a service request")
 
-		if err := scene.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
-			return fmt.Errorf("error failing voice session: %w", err)
-		}
-		return scene.Commit(ctx, rt, oa)
+		return failSession(ctx, rt, oa, scene)
 	}
 
 	if err := scene.ContinueSession(ctx, rt, oa, session, t.RequestUUID, t.Response); err != nil {
@@ -75,5 +73,43 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 		return fmt.Errorf("error continuing session with service response: %w", err)
 	}
 
+	return scene.Commit(ctx, rt, oa)
+}
+
+// FailServiceSession fails the session a response was for, if the contact is still in it and it's still suspended,
+// because its response couldn't be handled and would otherwise leave it suspended with nothing to continue it
+func FailServiceSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactID models.ContactID, sessionUUID core.SessionUUID) error {
+	mc, err := models.LoadContact(ctx, rt.DB, oa, contactID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return fmt.Errorf("error loading contact: %w", err)
+	}
+
+	if mc.CurrentSessionUUID() != sessionUUID {
+		return nil
+	}
+
+	session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+	if err != nil {
+		return fmt.Errorf("error loading active session for contact %s: %w", mc.UUID(), err)
+	}
+	if session == nil {
+		return nil
+	}
+
+	contact, err := mc.EngineContact(oa)
+	if err != nil {
+		return fmt.Errorf("error creating engine contact: %w", err)
+	}
+
+	return failSession(ctx, rt, oa, runner.NewScene(mc, contact))
+}
+
+func failSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scene *runner.Scene) error {
+	if err := scene.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
+		return fmt.Errorf("error failing session: %w", err)
+	}
 	return scene.Commit(ctx, rt, oa)
 }

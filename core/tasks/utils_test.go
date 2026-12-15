@@ -1,6 +1,8 @@
 package tasks_test
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -71,4 +73,25 @@ func TestCounterDoneSetsExpiry(t *testing.T) {
 	ttl, err = valkey.Int(vc.Do("TTL", "test_counter_orphan"))
 	assert.NoError(t, err)
 	assert.Greater(t, ttl, 0)
+}
+
+func TestWithRetries(t *testing.T) {
+	calls := 0
+	err := tasks.WithRetries(3, time.Millisecond, func() error {
+		calls++
+		if calls < 2 {
+			return errors.New("boom")
+		}
+		return nil
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 2, calls)
+
+	calls = 0
+	err = tasks.WithRetries(3, time.Millisecond, func() error {
+		calls++
+		return fmt.Errorf("boom %d", calls)
+	})
+	assert.EqualError(t, err, "boom 3")
+	assert.Equal(t, 3, calls)
 }

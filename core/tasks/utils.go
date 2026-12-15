@@ -72,3 +72,18 @@ local val = redis.call('INCRBY', KEYS[1], ARGV[1])
 redis.call('EXPIRE', KEYS[1], ARGV[2])
 return val
 `)
+
+// calls the given function until it succeeds, up to the given number of attempts, waiting between them, and returns the
+// last error if it never does
+func withRetries(attempts int, wait time.Duration, fn func() error) error {
+	var err error
+	for attempt := range attempts {
+		if attempt > 0 {
+			time.Sleep(wait)
+		}
+		if err = fn(); err == nil {
+			return nil
+		}
+	}
+	return err
+}

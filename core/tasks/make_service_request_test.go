@@ -2,12 +2,10 @@ package tasks_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/jsonx"
-	"github.com/nyaruka/gocommon/queues"
 	"github.com/nyaruka/goflow/assets"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/flows/requests"
@@ -16,7 +14,6 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/runner"
 	_ "github.com/nyaruka/mailroom/v26/core/runner/handlers"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
-	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
@@ -39,50 +36,29 @@ func TestMakeServiceRequest(t *testing.T) {
 	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
 	sessionUUID := scenes[0].SessionUUID()
 
-	// gets the request Ann's session is suspended at
-	pendingRequest := func() *flows.PendingRequest {
-		mc, _, _ := testdb.Ann.Load(t, rt, oa)
-		session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
-		require.NoError(t, err)
-		require.NotNil(t, session)
-		contact, err := mc.EngineContact(oa)
-		require.NoError(t, err)
-		fs, err := session.EngineSession(ctx, rt, oa.SessionAssets(), oa.Env(), contact, nil)
-		require.NoError(t, err)
-		pending := fs.PendingRequest()
-		require.NotNil(t, pending)
-		return pending
-	}
-
 	newTask := func(pending *flows.PendingRequest) *tasks.MakeServiceRequest {
 		return &tasks.MakeServiceRequest{ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
 	}
 
-	first := pendingRequest()
+	first := pendingRequest(t, rt, oa, testdb.Ann)
 
-	// the response is queued ahead of anything already queued for the contact
-	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.MsgDeleted{MsgUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5"})
+	// the response is queued, carried by a task which drains the contact's queue
 	require.NoError(t, newTask(first).Perform(ctx, rt, oa, ""))
 
-	queued := popContactTasks(t, rt, testdb.Org1, testdb.Ann)
-	require.Len(t, queued, 2)
-	assert.Equal(t, ctasks.TypeServiceResponded, queued[0].Type)
-	assert.Equal(t, "msg_deleted", queued[1].Type)
-
-	responded := &ctasks.ServiceResponded{}
-	jsonx.MustUnmarshal(queued[0].Task, responded)
-	assert.Equal(t, sessionUUID, responded.SessionUUID)
-	assert.Equal(t, first.UUID, responded.RequestUUID)
-	assert.Contains(t, string(responded.Response), `"result"`)
-
-	testsuite.ClearTasks(t, rt)
+	queued := queuedResponses(t, rt)
+	require.Len(t, queued, 1)
+	assert.Equal(t, testdb.Ann.ID, queued[0].ContactID)
+	assert.Equal(t, sessionUUID, queued[0].Response.SessionUUID)
+	assert.Equal(t, first.UUID, queued[0].Response.RequestUUID)
+	assert.Contains(t, string(queued[0].Response.Response), `"result"`)
+	assert.False(t, queued[0].Response.RespondedOn.IsZero())
 
 	// queued as a task, the request is made and its response continues the session to its next request
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, newTask(first), false))
 	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 
-	second := pendingRequest()
+	second := pendingRequest(t, rt, oa, testdb.Ann)
 	assert.NotEqual(t, first.UUID, second.UUID)
 
 	// a request that can't be done is responded to as having failed, which the flow carries on from
@@ -92,14 +68,11 @@ func TestMakeServiceRequest(t *testing.T) {
 
 	require.NoError(t, unreadable.Perform(ctx, rt, oa, ""))
 
-	queued = popContactTasks(t, rt, testdb.Org1, testdb.Ann)
+	queued = queuedResponses(t, rt)
 	require.Len(t, queued, 1)
-	responded = &ctasks.ServiceResponded{}
-	jsonx.MustUnmarshal(queued[0].Task, responded)
-	assert.JSONEq(t, `{"error": {"text": "error reading request: unknown type: 'fax'"}}`, string(responded.Response))
+	assert.JSONEq(t, `{"error": {"text": "error reading request: unknown type: 'fax'"}}`, string(queued[0].Response.Response))
 
-	testsuite.ClearTasks(t, rt)
-	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, responded)
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, queued[0].Response)
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("W")
@@ -120,13 +93,11 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 	}
 
 	assertResponded := func(response string) {
-		queued := popContactTasks(t, rt, testdb.Org1, testdb.Ann)
+		queued := queuedResponses(t, rt)
 		require.Len(t, queued, 1)
-		responded := &ctasks.ServiceResponded{}
-		jsonx.MustUnmarshal(queued[0].Task, responded)
-		assert.Equal(t, task.RequestUUID, responded.RequestUUID)
+		assert.Equal(t, task.RequestUUID, queued[0].Response.RequestUUID)
 		if response != "" {
-			assert.JSONEq(t, response, string(responded.Response))
+			assert.JSONEq(t, response, string(queued[0].Response.Response))
 		}
 	}
 
@@ -147,20 +118,30 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 	assertResponded(`{"error": {"text": "panic doing request: boom"}}`)
 }
 
-// pops every task queued for the given contact
-func popContactTasks(t *testing.T, rt *runtime.Runtime, org *testdb.Org, contact *testdb.Contact) []*ctasks.Payload {
-	vc := rt.VK.Get()
-	defer vc.Close()
+// returns the request the given contact's session is suspended at
+func pendingRequest(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, c *testdb.Contact) *flows.PendingRequest {
+	mc, _, _ := c.Load(t, rt, oa)
+	session, err := models.GetContactActiveSession(t.Context(), rt, oa, mc)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	contact, err := mc.EngineContact(oa)
+	require.NoError(t, err)
+	fs, err := session.EngineSession(t.Context(), rt, oa.SessionAssets(), oa.Env(), contact, nil)
+	require.NoError(t, err)
+	pending := fs.PendingRequest()
+	require.NotNil(t, pending)
+	return pending
+}
 
-	var payloads []*ctasks.Payload
-	for {
-		raw, err := rt.Queues.Contacts.Pop(t.Context(), vc, queues.OwnerID(fmt.Sprint(org.ID)), fmt.Sprint(contact.ID))
-		require.NoError(t, err)
-		if raw == nil {
-			return payloads
-		}
-		payload := &ctasks.Payload{}
-		jsonx.MustUnmarshal([]byte(raw), payload)
-		payloads = append(payloads, payload)
+// returns the tasks queued on the realtime queue to carry responses, and clears them
+func queuedResponses(t *testing.T, rt *runtime.Runtime) []*tasks.ProcessContactQueue {
+	var queued []*tasks.ProcessContactQueue
+	for _, qt := range testsuite.CurrentTasks(t, rt, "realtime")[testdb.Org1.ID] {
+		require.Equal(t, tasks.TypePerformContactTask, qt.Type)
+		task := &tasks.ProcessContactQueue{}
+		jsonx.MustUnmarshal(qt.Task, task)
+		queued = append(queued, task)
 	}
+	testsuite.ClearTasks(t, rt)
+	return queued
 }
