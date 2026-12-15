@@ -96,9 +96,10 @@ func (c *Call) ErrorReason() CallError        { return CallError(c.c.ErrorReason
 func (c *Call) ErrorCount() int               { return c.c.ErrorCount }
 func (c *Call) NextAttempt() *time.Time       { return c.c.NextAttempt }
 
-// IsEnded returns whether this call is over, so there is nothing left to hang up
+// IsEnded returns whether this call is over for good, so there is nothing left to hang up. Errored calls aren't, as
+// they're still due to be retried.
 func (c *Call) IsEnded() bool {
-	return c.c.Status == CallStatusCompleted || c.c.Status == CallStatusErrored || c.c.Status == CallStatusFailed
+	return c.c.Status == CallStatusCompleted || c.c.Status == CallStatusFailed
 }
 
 func (c *Call) EngineTrigger(oa *OrgAssets) (flows.Trigger, error) {

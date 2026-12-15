@@ -31,27 +31,49 @@ func TestWaitExpiredVoice(t *testing.T) {
 	hangupURL := "https://twiml.example.com/2010-04-01/Accounts/AC123/Calls/ext1.json"
 
 	tcs := []struct {
-		callStatus     models.CallStatus
-		mocks          []*httpx.MockResponse
-		expectedCall   models.CallStatus
-		expectedHangup bool
+		callStatus      models.CallStatus
+		mocks           []*httpx.MockResponse
+		expectedHangups int
+		expectedCall    models.CallStatus
+		expectedSession models.SessionStatus
 	}{
 		{ // call in progress is hung up
-			callStatus:     models.CallStatusInProgress,
-			mocks:          []*httpx.MockResponse{httpx.NewMockResponse(200, nil, []byte(`{}`))},
-			expectedCall:   models.CallStatusFailed,
-			expectedHangup: true,
+			callStatus:      models.CallStatusInProgress,
+			mocks:           []*httpx.MockResponse{httpx.NewMockResponse(200, nil, []byte(`{}`))},
+			expectedHangups: 1,
+			expectedCall:    models.CallStatusFailed,
+			expectedSession: models.SessionStatusExpired,
 		},
-		{ // provider refusing to hang up doesn't stop the session expiring
-			callStatus:     models.CallStatusInProgress,
-			mocks:          []*httpx.MockResponse{httpx.NewMockResponse(422, nil, []byte(`{"message": "Call is not in-progress"}`))},
-			expectedCall:   models.CallStatusFailed,
-			expectedHangup: true,
+		{ // provider rejecting the hangup doesn't stop the session expiring
+			callStatus:      models.CallStatusInProgress,
+			mocks:           []*httpx.MockResponse{httpx.NewMockResponse(422, nil, []byte(`{"message": "Call is not in-progress"}`))},
+			expectedHangups: 1,
+			expectedCall:    models.CallStatusFailed,
+			expectedSession: models.SessionStatusExpired,
+		},
+		{ // errored call is still hung up, so that it's failed rather than retried
+			callStatus:      models.CallStatusErrored,
+			mocks:           []*httpx.MockResponse{httpx.NewMockResponse(422, nil, []byte(`{"message": "Call is not in-progress"}`))},
+			expectedHangups: 1,
+			expectedCall:    models.CallStatusFailed,
+			expectedSession: models.SessionStatusExpired,
 		},
 		{ // call which has already ended isn't hung up
-			callStatus:     models.CallStatusCompleted,
-			expectedCall:   models.CallStatusCompleted,
-			expectedHangup: false,
+			callStatus:      models.CallStatusCompleted,
+			expectedHangups: 0,
+			expectedCall:    models.CallStatusCompleted,
+			expectedSession: models.SessionStatusExpired,
+		},
+		{ // provider failing to hang up leaves the call and session alone, and the task is retried
+			callStatus: models.CallStatusInProgress,
+			mocks: []*httpx.MockResponse{
+				httpx.NewMockResponse(503, nil, []byte(`unavailable`)),
+				httpx.NewMockResponse(503, nil, []byte(`unavailable`)),
+				httpx.NewMockResponse(503, nil, []byte(`unavailable`)),
+			},
+			expectedHangups: 3,
+			expectedCall:    models.CallStatusInProgress,
+			expectedSession: models.SessionStatusWaiting,
 		},
 	}
 
@@ -71,14 +93,12 @@ func TestWaitExpiredVoice(t *testing.T) {
 		testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.WaitExpired{SessionUUID: sessionUUID, SprintUUID: sprintUUID})
 		testsuite.FlushTasks(t, rt)
 
-		if tc.expectedHangup {
-			assert.Len(t, mocks.Requests(), 1, "%d: expected hangup request", i)
-		} else {
-			assert.Len(t, mocks.Requests(), 0, "%d: unexpected hangup request", i)
-		}
+		assert.Len(t, mocks.Requests(), tc.expectedHangups, "%d: hangup requests mismatch", i)
 
-		assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("X", "%d: session status mismatch", i)
-		assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns(nil, "%d: contact session mismatch", i)
+		// every hangup request is recorded in a channel log attached to the call
+		assertdb.Query(t, rt.DB, `SELECT coalesce(cardinality(log_uuids), 0) FROM ivr_call WHERE id = $1`, call.ID).Returns(tc.expectedHangups, "%d: call logs mismatch", i)
+
 		assertdb.Query(t, rt.DB, `SELECT status FROM ivr_call WHERE id = $1`, call.ID).Returns(string(tc.expectedCall), "%d: call status mismatch", i)
+		assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns(string(tc.expectedSession), "%d: session status mismatch", i)
 	}
 }

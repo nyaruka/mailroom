@@ -51,11 +51,12 @@ func (p *CallbackParams) Encode() string {
 	return url.Values{"action": []string{p.Action}, "call": []string{string(p.CallUUID)}}.Encode()
 }
 
-// HangupCall hangs up the passed in call also taking care of updating the status of our call in the process
-func HangupCall(ctx context.Context, rt *runtime.Runtime, call *models.Call) (*models.ChannelLog, error) {
-	// no matter what mark our call as failed
-	defer call.SetFailed(ctx, rt.DB)
+// ErrHangupRejected is returned by HangupCall when the provider refuses to hang up the call, e.g. because it has already ended
+var ErrHangupRejected = errors.New("provider rejected hangup")
 
+// HangupCall asks the provider to hang up the passed in call, and marks it as failed if the provider did so or rejected
+// the request. Any other error leaves the call as it is, as it may still be live and the hangup worth retrying.
+func HangupCall(ctx context.Context, rt *runtime.Runtime, call *models.Call) (*models.ChannelLog, error) {
 	// load our org assets
 	oa, err := models.GetOrgAssets(ctx, rt, call.OrgID())
 	if err != nil {
@@ -84,10 +85,20 @@ func HangupCall(ctx context.Context, rt *runtime.Runtime, call *models.Call) (*m
 	}
 	if err != nil {
 		clog.Error(&svclogs.Error{Message: err.Error()})
+
+		if trace != nil && trace.Response != nil && trace.Response.StatusCode >= 400 && trace.Response.StatusCode < 500 {
+			err = fmt.Errorf("%w: %w", ErrHangupRejected, err)
+		}
 	}
 
 	if err := call.AttachLog(ctx, rt.DB, clog); err != nil {
 		slog.Error("error attaching ivr channel log", "error", err)
+	}
+
+	if err == nil || errors.Is(err, ErrHangupRejected) {
+		if err := call.SetFailed(ctx, rt.DB); err != nil {
+			return clog, fmt.Errorf("error marking call as failed: %w", err)
+		}
 	}
 
 	return clog, err
