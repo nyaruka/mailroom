@@ -68,10 +68,9 @@ func (t *SendBroadcast) Perform(ctx context.Context, rt *runtime.Runtime, oa *mo
 }
 
 func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, bcast *models.Broadcast) error {
-	// resolve one past the limit so we can tell when it truncates
 	limit := -1
 	if bcast.ID == models.NilBroadcastID {
-		limit = NonPersistentBroadcastLimit + 1
+		limit = NonPersistentBroadcastLimit
 	}
 
 	contactIDs, createdContactIDs, err := search.ResolveRecipients(ctx, rt, oa, bcast.CreatedByID, nil, &search.Recipients{
@@ -86,9 +85,10 @@ func createBroadcastBatches(ctx context.Context, rt *runtime.Runtime, oa *models
 		return fmt.Errorf("error resolving broadcast recipients: %w", err)
 	}
 
-	if limit >= 0 && len(contactIDs) > NonPersistentBroadcastLimit {
-		slog.Warn("truncating non-persistent broadcast", "org_id", bcast.OrgID, "limit", NonPersistentBroadcastLimit)
-		contactIDs = contactIDs[:NonPersistentBroadcastLimit]
+	// truncation happens in resolving, which also indexes any created contacts it drops
+	if limit >= 0 && len(contactIDs) >= limit {
+		slog.Warn("non-persistent broadcast reached recipient limit", "org_id", bcast.OrgID, "limit", limit,
+			"group_ids", bcast.GroupIDs, "query", bcast.Query, "urns", len(bcast.URNs))
 	}
 
 	// mark our broadcast as queued
