@@ -1,13 +1,16 @@
 package tasks_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/queues"
+	"github.com/nyaruka/goflow/assets"
 	"github.com/nyaruka/goflow/flows"
+	"github.com/nyaruka/goflow/flows/requests"
 	"github.com/nyaruka/goflow/flows/triggers"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
@@ -100,6 +103,48 @@ func TestMakeServiceRequest(t *testing.T) {
 	testsuite.FlushTasks(t, rt)
 
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("W")
+}
+
+func TestMakeServiceRequestResponds(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
+	task := &tasks.MakeServiceRequest{
+		ContactID:   testdb.Ann.ID,
+		SessionUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5",
+		RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5",
+		Request:     jsonx.MustMarshal(request),
+	}
+
+	assertResponded := func(response string) {
+		queued := popContactTasks(t, rt, testdb.Org1, testdb.Ann)
+		require.Len(t, queued, 1)
+		responded := &ctasks.ServiceResponded{}
+		jsonx.MustUnmarshal(queued[0].Task, responded)
+		assert.Equal(t, task.RequestUUID, responded.RequestUUID)
+		if response != "" {
+			assert.JSONEq(t, response, string(responded.Response))
+		}
+	}
+
+	// a task cancelled by its timeout still queues the response to its request
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	require.NoError(t, task.Perform(cancelled, rt, oa, ""))
+	assertResponded("")
+
+	// a request which panics is responded to as having failed
+	restore := tasks.MockServiceRequests(func(context.Context, flows.Services, *models.OrgAssets, []byte) ([]byte, error) {
+		panic("boom")
+	})
+	defer restore()
+
+	require.NoError(t, task.Perform(ctx, rt, oa, ""))
+	assertResponded(`{"error": {"text": "panic doing request: boom"}}`)
 }
 
 // pops every task queued for the given contact

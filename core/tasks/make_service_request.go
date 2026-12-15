@@ -47,19 +47,40 @@ func (t *MakeServiceRequest) WithAssets() models.Refresh {
 }
 
 func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
-	responseJSON, err := runner.DoServiceRequest(ctx, goflow.Engine(rt).Services(), oa, t.Request)
-	if err != nil {
-		// a request that can't be done never will be, so it's responded to as having failed, to continue the session
-		slog.Error("error doing service request", "contact", t.ContactID, "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID, "error", err)
-
-		responseJSON = jsonx.MustMarshal(&flows.ServiceResponse{Error: flows.NewServiceError(err.Error(), "")})
-	}
-
-	responded := &ctasks.ServiceResponded{SessionUUID: t.SessionUUID, RequestUUID: t.RequestUUID, Response: responseJSON}
+	responded := &ctasks.ServiceResponded{SessionUUID: t.SessionUUID, RequestUUID: t.RequestUUID, Response: t.doRequest(ctx, rt, oa)}
 
 	// the request has been made, so its response is queued even if the request took this task to its timeout
 	if err := pushContactTask(context.WithoutCancel(ctx), rt, oa.OrgID(), t.ContactID, ctasks.Encode(responded, 0), true); err != nil {
 		return fmt.Errorf("error queuing service response: %w", err)
 	}
 	return nil
+}
+
+// makes the request and returns its response, which is an error if it couldn't be made, since anything else would
+// leave the session suspended with nothing to continue it
+func (t *MakeServiceRequest) doRequest(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets) (responseJSON []byte) {
+	log := slog.With("contact", t.ContactID, "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID)
+
+	defer func() {
+		if panicVal := recover(); panicVal != nil {
+			runtime.PanicHandler(panicVal, map[string]string{"task_type": TypeMakeServiceRequest})
+
+			responseJSON = errorResponse(fmt.Sprintf("panic doing request: %v", panicVal))
+		}
+	}()
+
+	responseJSON, err := doServiceRequest(ctx, goflow.Engine(rt).Services(), oa, t.Request)
+	if err != nil {
+		log.Error("error doing service request", "error", err)
+
+		return errorResponse(err.Error())
+	}
+	return responseJSON
+}
+
+// does service requests, replaced in tests
+var doServiceRequest = runner.DoServiceRequest
+
+func errorResponse(text string) []byte {
+	return jsonx.MustMarshal(&flows.ServiceResponse{Error: flows.NewServiceError(text, "")})
 }
