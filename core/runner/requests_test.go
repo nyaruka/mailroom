@@ -137,6 +137,7 @@ func TestCommitSuspended(t *testing.T) {
 	require.NoError(t, err)
 
 	restore := runner.LeaveSuspended()
+	t.Cleanup(restore)
 
 	// a new session suspended at its first request is stored as active, and is the contact's current session
 	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
@@ -165,7 +166,7 @@ func TestCommitSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT string_agg(fire_type, '' ORDER BY fire_type) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Bob.ID).Returns("ES")
 
 	// and when it's resumed and suspended again, the resumed wait's fires go but the session's expiration stays
-	defer runner.LeaveSuspended()()
+	t.Cleanup(runner.LeaveSuspended())
 	testsuite.ResumeSession(t, rt, oa, testdb.Bob, "hello")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended FROM flows_flowsession WHERE uuid = $1`, bobSession).
