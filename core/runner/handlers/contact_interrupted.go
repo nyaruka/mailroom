@@ -33,6 +33,7 @@ func handleContactInterrupted(ctx context.Context, rt *runtime.Runtime, oa *mode
 	scene.AttachPreCommitHook(hooks.UpdateContactModifiedOn, event)
 	scene.AttachPostCommitHook(hooks.IndexContacts, event)
 	scene.AttachPostCommitHook(hooks.IncrementTallies, interruption.Tallies)
+	scene.AttachPostCommitHook(hooks.ResumeContactQueues, interruption)
 
 	return nil
 }

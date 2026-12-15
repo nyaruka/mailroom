@@ -268,10 +268,13 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 	}, nil
 }
 
+// the old status is read from a locked subquery as RETURNING only sees the updated row
 const sqlInterruptSessions = `
-UPDATE flows_flowsession
+UPDATE flows_flowsession s
    SET status = $2, ended_on = NOW(), current_flow_uuid = NULL
- WHERE uuid = ANY($1) AND status IN ('A', 'W')`
+  FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('A', 'W') FOR UPDATE) o
+ WHERE s.uuid = o.uuid
+RETURNING s.uuid, o.status`
 
 // the old status is read from a locked subquery as RETURNING only sees the updated row
 const sqlInterruptSessionRuns = `
@@ -289,43 +292,63 @@ UPDATE contacts_contact
 // InterruptContacts interrupts the waiting or active sessions for the given contacts. It's on the caller to only call
 // this for contacts that have such sessions and to ensure they are batched appropriately. Returns by contact the tally amounts
 // which remove the exited runs from the nodes they were at and move them to their new status, to be incremented once the
-// transaction is committed.
-func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, error) {
+// transaction is committed, and the contacts whose sessions were active, i.e. suspended at a service request.
+func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, map[ContactID]bool, error) {
 	dbStatus := sessionStatusMap[status]
 	runStatus := RunStatus(dbStatus) // session status codes are subset of run status codes
 
 	sessionUUIDs := make([]core.SessionUUID, len(contacts))
 	contactIDs := make([]ContactID, len(contacts))
+	bySession := make(map[core.SessionUUID]ContactID, len(contacts))
 	for i, c := range contacts {
 		sessionUUIDs[i] = c.CurrentSessionUUID()
 		contactIDs[i] = c.ID()
+		bySession[c.CurrentSessionUUID()] = c.ID()
 
 		c.currentSessionUUID = ""
 		c.currentFlowUUID = ""
 	}
 
 	// first update the sessions themselves
-	if _, err := tx.ExecContext(ctx, sqlInterruptSessions, pq.Array(sessionUUIDs), dbStatus); err != nil {
-		return nil, fmt.Errorf("error exiting sessions: %w", err)
+	rows, err := tx.QueryContext(ctx, sqlInterruptSessions, pq.Array(sessionUUIDs), dbStatus)
+	if err != nil {
+		return nil, nil, fmt.Errorf("error exiting sessions: %w", err)
 	}
+	defer rows.Close()
+
+	suspended := make(map[ContactID]bool)
+	for rows.Next() {
+		var sessionUUID core.SessionUUID
+		var oldStatus SessionStatus
+		if err := rows.Scan(&sessionUUID, &oldStatus); err != nil {
+			return nil, nil, fmt.Errorf("error scanning exited session: %w", err)
+		}
+		if oldStatus == SessionStatusActive {
+			suspended[bySession[sessionUUID]] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("error reading exited sessions: %w", err)
+	}
+	rows.Close()
 
 	// then the runs that belong to these sessions
 	tallies, err := exitSessionRuns(ctx, tx, sessionUUIDs, runStatus)
 	if err != nil {
-		return nil, fmt.Errorf("error exiting session runs: %w", err)
+		return nil, nil, fmt.Errorf("error exiting session runs: %w", err)
 	}
 
 	// then the contacts from each session
 	if _, err := tx.ExecContext(ctx, sqlInterruptSessionContacts, pq.Array(contactIDs), pq.Array(sessionUUIDs)); err != nil {
-		return nil, fmt.Errorf("error updating interrupted contacts: %w", err)
+		return nil, nil, fmt.Errorf("error updating interrupted contacts: %w", err)
 	}
 
 	// finally any session related fires for these contacts
 	if _, err := DeleteSessionFires(ctx, tx, contactIDs, true); err != nil {
-		return nil, fmt.Errorf("error deleting session contact fires: %w", err)
+		return nil, nil, fmt.Errorf("error deleting session contact fires: %w", err)
 	}
 
-	return tallies, nil
+	return tallies, suspended, nil
 }
 
 // exitSessionRuns exits the active and waiting runs of the given sessions, returning by contact the tally amounts which

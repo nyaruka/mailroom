@@ -234,8 +234,9 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 
-	// it's tried three times, then the session is failed
-	assert.Equal(t, map[string]int{"handle_contact_event": 3}, testsuite.FlushTasks(t, rt))
+	// it's tried three times, then the session is failed, which like any interrupt of a suspended session queues a
+	// drain of the contact's queue
+	assert.Equal(t, map[string]int{"handle_contact_event": 4}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("F")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns(nil)
 }
@@ -294,7 +295,45 @@ func TestProcessContactQueueFailsSessionOnResponsePanics(t *testing.T) {
 		require.NoError(t, rt.Queues.Realtime.Done(ctx, vc, task))
 	}
 
-	// a panic counts as a try, so after three the session is failed rather than the response being tried forever
-	assert.Equal(t, 4, runs)
+	// a panic counts as a try, so after three the session is failed rather than the response being tried forever, and
+	// failing it queues one more drain
+	assert.Equal(t, 5, runs)
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("F")
+}
+
+func TestProcessContactQueueResumedByInterrupt(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "../runner/testdata/service_requests.json")
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	restore := runner.LeaveSuspended()
+	t.Cleanup(restore)
+
+	// Ann's session is suspended at a request, Bob's is just waiting
+	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(testFlows[0].Reference()).Manual().Build())
+	restore()
+	testdb.InsertWaitingSession(t, rt, testdb.Org1, testdb.Bob, models.FlowTypeMessaging, nil, testdb.Favorites)
+
+	// an event for Ann is parked
+	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.EventReceived{
+		EventUUID:  models.ChannelEventUUID(uuids.NewV7()),
+		EventType:  models.EventTypeStopContact,
+		ChannelID:  testdb.FacebookChannel.ID,
+		URNID:      testdb.Ann.URNID,
+		Extra:      null.Map[any]{},
+		NewContact: false,
+	})
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
+
+	// interrupting Ann's session drains her queue without waiting for its response, but interrupting Bob's waiting
+	// session doesn't queue anything
+	interrupt := &tasks.InterruptContacts{ContactIDs: []models.ContactID{testdb.Ann.ID, testdb.Bob.ID}}
+	require.NoError(t, interrupt.Perform(ctx, rt, oa, ""))
+
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("I")
+	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 }
