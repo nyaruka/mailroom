@@ -94,13 +94,28 @@ func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.S
 	return sprint, nil
 }
 
-// whether the given request should be made after the session is committed suspended at it, rather than now. Voice
-// handlers answer the provider with the call's next instructions, so requests in voice flows are always made now.
+// whether the given request should be made after the session is committed suspended at it, rather than now. Only
+// messaging sessions are, since a response continues the contact's current session, which a background session never
+// is, and voice handlers answer the provider with the call's next instructions.
 func isAsync(rt *runtime.Runtime, session flows.Session, request flows.ServiceRequest) bool {
-	if session.Type() == flows.FlowTypeVoice || !slices.Contains(rt.Config.AsyncRequestTypes, request.Type()) {
+	if session.Type() != flows.FlowTypeMessaging || !slices.Contains(rt.Config.AsyncRequestTypes, request.Type()) {
 		return false
 	}
 
 	orgs := rt.Config.AsyncRequestOrgs
 	return len(orgs) == 0 || slices.Contains(orgs, int(session.Assets().Source().(*models.OrgAssets).OrgID()))
+}
+
+type bulkKey struct{}
+
+// WithBulk marks the given context as being for bulk work, like a flow start batch or campaign fire, whose service
+// requests are queued behind an org's others
+func WithBulk(ctx context.Context) context.Context {
+	return context.WithValue(ctx, bulkKey{}, true)
+}
+
+// IsBulk returns whether the given context is for bulk work
+func IsBulk(ctx context.Context) bool {
+	bulk, _ := ctx.Value(bulkKey{}).(bool)
+	return bulk
 }

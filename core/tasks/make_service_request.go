@@ -21,6 +21,10 @@ import (
 // TypeMakeServiceRequest is the type of the task which makes a service request for a session
 const TypeMakeServiceRequest = "make_service_request"
 
+// MaxQueuedRequests is how many service requests an org can have queued before its bulk work is paused, so that it
+// can't suspend its contacts' sessions much faster than their requests are made
+const MaxQueuedRequests = 200
+
 func init() {
 	RegisterType(TypeMakeServiceRequest, func() Task { return &MakeServiceRequest{} })
 }
@@ -32,6 +36,9 @@ type MakeServiceRequest struct {
 	SessionUUID core.SessionUUID         `json:"session_uuid" validate:"required"`
 	RequestUUID flows.ServiceRequestUUID `json:"request_uuid" validate:"required"`
 	Request     json.RawMessage          `json:"request"      validate:"required"`
+
+	// whether the request is from bulk work, which its response and any further requests are too
+	Bulk bool `json:"bulk,omitempty"`
 }
 
 func (t *MakeServiceRequest) Type() string {
@@ -64,6 +71,7 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 		RequestUUID: t.RequestUUID,
 		Response:    t.doRequest(ctx, rt, oa),
 		RespondedOn: dates.Now(),
+		Bulk:        t.Bulk,
 	}
 
 	// the response is carried by a task which drains the contact's queue, so that it's handled before anything queued
@@ -73,7 +81,7 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 	task := &ProcessContactQueue{ContactID: t.ContactID, Response: responded}
 
 	queue := func() error { return Queue(ctx, rt, rt.Queues.Realtime, oa.OrgID(), task, false) }
-	if err := withRetries(3, time.Second, queue); err != nil {
+	if err := WithRetries(3, time.Second, queue); err != nil {
 		return fmt.Errorf("error queuing service response: %w", err)
 	}
 	return nil

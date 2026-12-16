@@ -7,16 +7,13 @@ import (
 	"time"
 
 	"github.com/nyaruka/mailroom/v26/core/models"
+	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"golang.org/x/exp/maps"
 )
 
 const (
 	throttleOutboxThreshold = 10_000
-
-	// bulk work for an org is paused while it has this many service requests queued, so that it can't suspend its
-	// contacts' sessions much faster than their requests are made
-	throttleRequestsThreshold = 200
 )
 
 func init() {
@@ -67,7 +64,7 @@ func (c *ThrottleQueueCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 		if err != nil {
 			return nil, fmt.Errorf("error getting queued service requests for org %d: %w", orgID, err)
 		}
-		overRequests[orgID] = size >= throttleRequestsThreshold
+		overRequests[orgID] = size >= tasks.MaxQueuedRequests
 	}
 
 	shouldPause := func(orgID models.OrgID) bool {

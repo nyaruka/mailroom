@@ -1,8 +1,11 @@
 package tasks_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	valkey "github.com/gomodule/redigo/redis"
@@ -229,4 +232,56 @@ func TestAsyncServiceRequests(t *testing.T) {
 
 	assert.Equal(t, 0, queuedRequests(1))
 	assert.Equal(t, 1, queuedRequests(0))
+
+	// as are the session's further requests, though their responses are handled on the realtime queue
+	assert.Equal(t, map[string]int{"make_service_request": 1}, testsuite.FlushTasks(t, rt, "requests"))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+
+	assert.Equal(t, 0, queuedRequests(1))
+	assert.Equal(t, 1, queuedRequests(0))
+	testsuite.FlushTasks(t, rt)
+
+	// and bulk work that takes its org's queued requests to the limit pauses the org's bulk work
+	for i := range tasks.MaxQueuedRequests - 1 {
+		_, err := rt.Queues.Requests.Push(ctx, vc, "make_service_request", int(testdb.Org1.ID), fmt.Sprintf("request%d", i), false)
+		require.NoError(t, err)
+	}
+
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, flow.ID).WithContactIDs([]models.ContactID{testdb.Dan.ID})
+	require.NoError(t, models.InsertFlowStart(ctx, rt.DB, start))
+
+	batch = start.CreateBatch([]models.ContactID{testdb.Dan.ID}, 1)
+	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Throttled, testdb.Org1.ID, &tasks.StartFlowBatch{BatchTask: tasks.BatchTask{BatchOwnerUUID: start.UUID, TotalBatches: 1}, FlowStartBatch: batch}, false))
+	assert.Equal(t, map[string]int{"start_flow_batch": 1}, testsuite.FlushTasks(t, rt, "throttled"))
+
+	paused, err := rt.Queues.Throttled.Paused(ctx, vc)
+	require.NoError(t, err)
+	assert.Equal(t, []int{int(testdb.Org1.ID)}, paused)
+
+	testsuite.ClearTasks(t, rt)
+	require.NoError(t, rt.Queues.Throttled.Resume(ctx, vc, int(testdb.Org1.ID)))
+}
+
+func TestAsyncServiceRequestsInBackgroundFlows(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	// the same flow as a background flow, which is never the contact's current session for a response to continue
+	definition, err := os.ReadFile("../runner/testdata/service_requests.json")
+	require.NoError(t, err)
+	definition = bytes.Replace(definition, []byte(`"type": "messaging"`), []byte(`"type": "messaging_background"`), 1)
+	definition = bytes.Replace(definition, []byte(`"wait": {"type": "msg"},`), nil, 1) // background flows can't wait
+	path := filepath.Join(t.TempDir(), "background.json")
+	require.NoError(t, os.WriteFile(path, definition, 0o644))
+
+	flow := testdb.ImportFlows(t, rt, testdb.Org1, path)[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	rt.Config.AsyncRequestTypes = []string{"model_generate"}
+
+	// so its requests are made inline
+	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'A'`, testdb.Ann.UUID).Returns(0)
+	assert.Empty(t, testsuite.CurrentTasks(t, rt, "requests"))
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/utils"
 	"github.com/nyaruka/mailroom/v26/core/models"
+	"github.com/nyaruka/mailroom/v26/core/runner"
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
@@ -117,7 +118,11 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask)
 		return fmt.Errorf("error loading org assets: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, poppedFromKey{}, task.Queue), typedTask.Timeout())
+	if task.Queue == fmt.Sprint(rt.Queues.Throttled) || task.Queue == fmt.Sprint(rt.Queues.Batch) {
+		ctx = runner.WithBulk(ctx)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, typedTask.Timeout())
 	defer cancel()
 
 	start := time.Now()
@@ -129,15 +134,6 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask)
 	}
 
 	return err
-}
-
-type poppedFromKey struct{}
-
-// PoppedFrom returns the name of the queue that the task being performed with the given context was popped from, which
-// is empty for work that isn't a queued task, e.g. a web request
-func PoppedFrom(ctx context.Context) string {
-	name, _ := ctx.Value(poppedFromKey{}).(string)
-	return name
 }
 
 // Queue adds the given task to the given queue
