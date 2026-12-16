@@ -231,6 +231,15 @@ func GetContactActiveSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAs
 	return getContactSession(ctx, rt, mc, SessionStatusActive)
 }
 
+// GetContactSessionIfActive returns the given session of the passed in contact if it's suspended at a service request
+func GetContactSessionIfActive(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID) (*Session, error) {
+	session, err := getSession(ctx, rt, uuid)
+	if err != nil || session == nil || session.ContactUUID != mc.UUID() || session.Status != SessionStatusActive {
+		return nil, err
+	}
+	return session, nil
+}
+
 // gets the contact's current session if it has the given status
 func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, status SessionStatus) (*Session, error) {
 	uuid := mc.CurrentSessionUUID()
@@ -238,15 +247,36 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 		return nil, nil
 	}
 
-	rows, err := rt.DB.QueryxContext(ctx, sqlSelectSessionByUUID, mc.CurrentSessionUUID())
+	session, err := getSession(ctx, rt, uuid)
+	if err != nil {
+		return nil, err
+	}
+
+	// shouldn't end up with a contact referencing a session that no longer exists or isn't theirs...
+	if session == nil {
+		slog.Error("contact current session no longer exists", "session", uuid, "contact", mc.UUID())
+		return nil, nil
+	}
+	if session.ContactUUID != mc.UUID() {
+		slog.Error("session is not a session of the contact", "session", uuid, "contact", mc.UUID())
+		return nil, nil
+	}
+	if session.Status != status {
+		return nil, nil
+	}
+
+	return session, nil
+}
+
+// gets the given session, or nil if it doesn't exist
+func getSession(ctx context.Context, rt *runtime.Runtime, uuid core.SessionUUID) (*Session, error) {
+	rows, err := rt.DB.QueryxContext(ctx, sqlSelectSessionByUUID, uuid)
 	if err != nil {
 		return nil, fmt.Errorf("error selecting session %s: %w", uuid, err)
 	}
 	defer rows.Close()
 
-	// shouldn't end up with a contact referencing a session that no longer exists...
 	if !rows.Next() {
-		slog.Error("contact current session no longer exists", "session", uuid, "contact", mc.UUID())
 		return nil, nil
 	}
 
@@ -254,15 +284,6 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 	dbs := &dbSession{}
 	if err := rows.StructScan(dbs); err != nil {
 		return nil, fmt.Errorf("error scanning session: %w", err)
-	}
-
-	// ignore and log if this session somehow isn't for this contact
-	if dbs.ContactUUID != mc.UUID() {
-		slog.Error("session is not a session of the contact", "session", uuid, "contact", mc.UUID())
-		return nil, nil
-	}
-	if dbs.Status != status {
-		return nil, nil
 	}
 
 	return &Session{

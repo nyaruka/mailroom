@@ -223,6 +223,40 @@ func TestGetContactActiveSession(t *testing.T) {
 	assert.Nil(t, session)
 }
 
+func TestGetContactSessionIfActive(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	waitingUUID := testdb.InsertWaitingSession(t, rt, testdb.Org1, testdb.Ann, models.FlowTypeMessaging, nil, testdb.Favorites)
+	activeUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+
+	oa := testdb.Org1.Load(t, rt)
+	ann, _, _ := testdb.Ann.Load(t, rt, oa)
+	bob, _, _ := testdb.Bob.Load(t, rt, oa)
+
+	// found whether or not it's the contact's current session
+	session, err := models.GetContactSessionIfActive(ctx, rt, bob, activeUUID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, session) {
+		assert.Equal(t, activeUUID, session.UUID)
+		assert.Equal(t, models.SessionStatusActive, session.Status)
+	}
+
+	// but not if it's another contact's
+	session, err = models.GetContactSessionIfActive(ctx, rt, ann, activeUUID)
+	assert.NoError(t, err)
+	assert.Nil(t, session)
+
+	// or isn't active
+	session, err = models.GetContactSessionIfActive(ctx, rt, ann, waitingUUID)
+	assert.NoError(t, err)
+	assert.Nil(t, session)
+
+	// or doesn't exist
+	session, err = models.GetContactSessionIfActive(ctx, rt, ann, "f3d0d6f6-9c4c-4a3e-8f0e-6d5b1a2c3d4e")
+	assert.NoError(t, err)
+	assert.Nil(t, session)
+}
+
 func TestIsCurrentSession(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 

@@ -95,8 +95,8 @@ func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.S
 }
 
 // whether the given request should be made after the session is committed suspended at it, rather than now. Only
-// messaging sessions are, since a response continues the contact's current session, which a background session never
-// is, and voice handlers answer the provider with the call's next instructions.
+// messaging sessions are: a suspended background session isn't the contact's current session, which is all that the
+// abandoning of lost requests looks at, and voice handlers answer the provider with the call's next instructions.
 func isAsync(rt *runtime.Runtime, session flows.Session, request flows.ServiceRequest) bool {
 	if session.Type() != flows.FlowTypeMessaging || !slices.Contains(rt.Config.AsyncRequestTypes, request.Type()) {
 		return false
