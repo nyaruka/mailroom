@@ -1,3 +1,8 @@
+## v26.3.202 (2026-12-16)
+ * Make service requests asynchronously, for the request types and orgs configured
+ * Keep background flows' requests inline, carry bulk-ness with requests, and queue them more robustly
+ * Find the session a service response is for by its UUID
+
 ## v26.3.201 (2026-12-16)
  * Carry service responses on the task which drains a contact's queue, and park the queue while a session is suspended at a service request
  * Keep a service response when failing its session errors, retrying up to a limit
