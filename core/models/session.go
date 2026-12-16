@@ -231,6 +231,11 @@ func GetContactActiveSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAs
 	return getContactSession(ctx, rt, mc, SessionStatusActive)
 }
 
+// GetContactSessionIfActive returns the given session of the passed in contact if it's suspended at a service request
+func GetContactSessionIfActive(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID) (*Session, error) {
+	return getSession(ctx, rt, mc, uuid, SessionStatusActive)
+}
+
 // gets the contact's current session if it has the given status
 func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, status SessionStatus) (*Session, error) {
 	uuid := mc.CurrentSessionUUID()
@@ -238,15 +243,19 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 		return nil, nil
 	}
 
-	rows, err := rt.DB.QueryxContext(ctx, sqlSelectSessionByUUID, mc.CurrentSessionUUID())
+	return getSession(ctx, rt, mc, uuid, status)
+}
+
+// gets the given session of the contact if it has the given status
+func getSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID, status SessionStatus) (*Session, error) {
+	rows, err := rt.DB.QueryxContext(ctx, sqlSelectSessionByUUID, uuid)
 	if err != nil {
 		return nil, fmt.Errorf("error selecting session %s: %w", uuid, err)
 	}
 	defer rows.Close()
 
-	// shouldn't end up with a contact referencing a session that no longer exists...
 	if !rows.Next() {
-		slog.Error("contact current session no longer exists", "session", uuid, "contact", mc.UUID())
+		slog.Error("contact session no longer exists", "session", uuid, "contact", mc.UUID())
 		return nil, nil
 	}
 

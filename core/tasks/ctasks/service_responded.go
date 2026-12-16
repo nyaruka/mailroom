@@ -42,15 +42,10 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 
 	log := slog.With("ctask", "service_responded", "contact_id", mc.ID(), "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID)
 
-	// the session may have been interrupted while its request was being made, which leaves nothing to continue
-	if mc.CurrentSessionUUID() != t.SessionUUID {
-		log.Debug("skipping as contact's current session has changed")
-		return nil
-	}
-
-	session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+	// the session may have been interrupted or expired while its request was being made, which leaves nothing to continue
+	session, err := models.GetContactSessionIfActive(ctx, rt, mc, t.SessionUUID)
 	if err != nil {
-		return fmt.Errorf("error loading active session for contact %s: %w", mc.UUID(), err)
+		return fmt.Errorf("error loading session %s: %w", t.SessionUUID, err)
 	}
 	if session == nil {
 		log.Debug("skipping as session is no longer suspended at a service request")

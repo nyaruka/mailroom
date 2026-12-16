@@ -117,9 +117,10 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 
 		task := &ctasks.ServiceResponded{SessionUUID: scenes[i].SessionUUID(), RequestUUID: fs.PendingRequest().UUID, Response: []byte(`"garbage"`)}
 
-		// Cat's current session changes before its response arrives, so that's dropped
+		// Cat's session is interrupted before its response arrives, so that's dropped
 		if c == testdb.Cat {
-			rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = NULL WHERE id = $1`, c.ID)
+			_, _, err := runner.InterruptWithLock(ctx, rt, oa, []models.ContactID{c.ID}, nil, flows.SessionStatusInterrupted)
+			require.NoError(t, err)
 		}
 
 		testsuite.QueueServiceResponse(t, rt, testdb.Org1, c, task)
@@ -128,7 +129,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 
 	// Bob's unreadable response is a failed request, which the flow carries on from
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("W")
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[1].SessionUUID()).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[1].SessionUUID()).Returns("I")
 }
 
 func TestServiceRespondedFailsSession(t *testing.T) {
