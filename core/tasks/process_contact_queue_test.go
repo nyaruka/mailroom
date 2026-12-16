@@ -57,6 +57,32 @@ func TestProcessContactQueue(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 }
 
+func TestProcessContactQueueNewTypeName(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	// queue a contact task with a nudge that uses the new type name
+	payload := ctasks.Encode(&ctasks.EventReceived{
+		EventUUID:  models.ChannelEventUUID(uuids.NewV7()),
+		EventType:  models.EventTypeStopContact,
+		ChannelID:  testdb.FacebookChannel.ID,
+		URNID:      testdb.Ann.URNID,
+		Extra:      null.Map[any]{},
+		NewContact: false,
+	}, 0)
+	nudge := runtime.EncodeTask(tasks.TypeProcessContactQueue, int(testdb.Org1.ID), &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID})
+	owner := queues.OwnerID(fmt.Sprint(testdb.Org1.ID))
+	_, err := rt.Queues.Contacts.Push(ctx, vc, owner, fmt.Sprint(testdb.Ann.ID), payload, false, nudge, false)
+	require.NoError(t, err)
+
+	tasksRan := testsuite.FlushTasks(t, rt)
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, tasksRan)
+
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
+}
+
 func TestProcessContactQueueReleasesNudge(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 

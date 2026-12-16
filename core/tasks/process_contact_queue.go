@@ -19,8 +19,13 @@ import (
 // TypePerformContactTask is the task type for flagging that a contact has queued tasks
 const TypePerformContactTask = "handle_contact_event"
 
+// TypeProcessContactQueue is the name this task type is moving to. It's only read for now, so that every node can
+// handle it before anything queues it.
+const TypeProcessContactQueue = "process_contact_queue"
+
 func init() {
 	RegisterType(TypePerformContactTask, func() Task { return &ProcessContactQueue{} })
+	RegisterType(TypeProcessContactQueue, func() Task { return &ProcessContactQueue{} })
 }
 
 // ProcessContactQueue is the task to flag that a contact has tasks, which can also carry a response to a service
