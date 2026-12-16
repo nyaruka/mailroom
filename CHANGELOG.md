@@ -1,3 +1,10 @@
+## v26.3.201 (2026-12-16)
+ * Carry service responses on the task which drains a contact's queue, and park the queue while a session is suspended at a service request
+ * Keep a service response when failing its session errors, retrying up to a limit
+ * Count response tries before making them, and retry putting back parked tasks
+ * Drain a contact's queue when their session is interrupted while suspended at a service request, returning the contacts as a set
+ * Abandon a service request whose response hasn't arrived after an hour
+
 ## v26.3.200 (2026-12-15)
  * Truncate non-persistent broadcasts to 1000 contacts
  * Add a task which makes a session's service request and queues its response
