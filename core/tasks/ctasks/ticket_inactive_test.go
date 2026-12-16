@@ -54,7 +54,7 @@ func TestTicketInactive(t *testing.T) {
 	models.FlushCache()
 
 	queue(testdb.Dan, ticket4)
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt))
 
 	assertdb.Query(t, rt.DB, `SELECT status FROM tickets_ticket WHERE id = $1`, ticket4.ID).Returns("O")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Dan.ID).Returns(0)

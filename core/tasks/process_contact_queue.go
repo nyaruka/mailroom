@@ -16,16 +16,15 @@ import (
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
-// TypePerformContactTask is the task type for flagging that a contact has queued tasks
-const TypePerformContactTask = "handle_contact_event"
-
-// TypeProcessContactQueue is the name this task type is moving to. It's only read for now, so that every node can
-// handle it before anything queues it.
+// TypeProcessContactQueue is the task type for flagging that a contact has queued tasks
 const TypeProcessContactQueue = "process_contact_queue"
 
+// TypePerformContactTask is the type's old name, still read so that tasks queued with it are handled
+const TypePerformContactTask = "handle_contact_event"
+
 func init() {
-	RegisterType(TypePerformContactTask, func() Task { return &ProcessContactQueue{} })
 	RegisterType(TypeProcessContactQueue, func() Task { return &ProcessContactQueue{} })
+	RegisterType(TypePerformContactTask, func() Task { return &ProcessContactQueue{} })
 }
 
 // ProcessContactQueue is the task to flag that a contact has tasks, which can also carry a response to a service
@@ -37,7 +36,7 @@ type ProcessContactQueue struct {
 }
 
 func (t *ProcessContactQueue) Type() string {
-	return TypePerformContactTask
+	return TypeProcessContactQueue
 }
 
 // Timeout is the maximum amount of time the task can run for
@@ -229,7 +228,7 @@ func pushContactTask(ctx context.Context, rt *runtime.Runtime, orgID models.OrgI
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	nudge := runtime.EncodeTask(TypePerformContactTask, int(orgID), &ProcessContactQueue{ContactID: contactID})
+	nudge := runtime.EncodeTask(TypeProcessContactQueue, int(orgID), &ProcessContactQueue{ContactID: contactID})
 
 	if _, err := rt.Queues.Contacts.Push(ctx, vc, queues.OwnerID(fmt.Sprint(orgID)), fmt.Sprint(contactID), payload, front, nudge, false); err != nil {
 		return fmt.Errorf("error queuing contact task: %w", err)

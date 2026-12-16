@@ -25,7 +25,7 @@
         "expected_tasks": {
             "realtime/1": [
                 {
-                    "type": "handle_contact_event",
+                    "type": "process_contact_queue",
                     "payload": {
                         "contact_id": 10000
                     }
@@ -78,7 +78,7 @@
         "expected_tasks": {
             "realtime/1": [
                 {
-                    "type": "handle_contact_event",
+                    "type": "process_contact_queue",
                     "payload": {
                         "contact_id": 10001
                     }
@@ -123,7 +123,7 @@
         "expected_tasks": {
             "realtime/1": [
                 {
-                    "type": "handle_contact_event",
+                    "type": "process_contact_queue",
                     "payload": {
                         "contact_id": 10002
                     }
