@@ -1,3 +1,6 @@
+## v26.3.203 (2026-12-16)
+ * Accept process_contact_queue as a name for the contact queue task
+
 ## v26.3.202 (2026-12-16)
  * Make service requests asynchronously, for the request types and orgs configured
  * Keep background flows' requests inline, carry bulk-ness with requests, and queue them more robustly
