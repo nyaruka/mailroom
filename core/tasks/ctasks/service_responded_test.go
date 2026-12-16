@@ -53,7 +53,7 @@ func TestServiceResponded(t *testing.T) {
 
 	respond := func(uuid flows.ServiceRequestUUID, responseJSON []byte) {
 		testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
-		assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+		assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	}
 
 	assertSession := func(status models.SessionStatus) {
@@ -123,7 +123,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 		}
 
 		testsuite.QueueServiceResponse(t, rt, testdb.Org1, c, task)
-		testsuite.FlushTasks(t, rt)
+		testsuite.FlushTasks(t, rt, "realtime")
 	}
 
 	// Bob's unreadable response is a failed request, which the flow carries on from
@@ -153,7 +153,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, voiceSession, testdb.IVRFlow.UUID)
 
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: voiceSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
-	testsuite.FlushTasks(t, rt)
+	testsuite.FlushTasks(t, rt, "realtime")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, voiceSession).
 		Columns(map[string]any{"status": "F", "ended": true})
@@ -166,7 +166,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	require.NoError(t, err)
 
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: annSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
-	testsuite.FlushTasks(t, rt)
+	testsuite.FlushTasks(t, rt, "realtime")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, annSession).
 		Columns(map[string]any{"status": "F", "ended": true})

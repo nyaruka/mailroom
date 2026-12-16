@@ -30,6 +30,7 @@ func TestFairQueue(t *testing.T) {
 		if expectedBody != "" {
 			assert.Equal(t, expectedOwnerID, task.OwnerID)
 			assert.Equal(t, expectedBody, string(task.Task))
+			assert.Equal(t, "test", task.Queue)
 		} else {
 			assert.Nil(t, task)
 		}
@@ -57,6 +58,10 @@ func TestFairQueue(t *testing.T) {
 	q.Push(ctx, vc, "type2", 2, "task5", true)
 
 	assertSize(5)
+
+	ownerSize, err := q.OwnerSize(ctx, vc, 1)
+	assert.NoError(t, err)
+	assert.Equal(t, 3, ownerSize)
 
 	task2 := assertPop(1, `"task2"`) // because it's highest priority for owner 1
 	task5 := assertPop(2, `"task5"`) // because it's highest priority for owner 2

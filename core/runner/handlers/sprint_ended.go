@@ -129,6 +129,10 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		scene.AttachPostCommitHook(hooks.IndexContacts, event)
 	}
 
+	if sessionIsActive {
+		scene.AttachPostCommitHook(hooks.QueueServiceRequests, scene.Session.PendingRequest())
+	}
+
 	if scene.DBCall != nil && !sessionIsActive {
 		if !sessionIsWaiting {
 			scene.AttachPreCommitHook(hooks.UpdateCallStatus, models.CallStatusCompleted)

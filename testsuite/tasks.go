@@ -80,7 +80,7 @@ func GetQueuedTasks(t *testing.T, rt *runtime.Runtime) map[string][]TaskInfo {
 
 	actual := make(map[string][]TaskInfo)
 
-	for _, qname := range []string{"realtime", "batch", "throttled"} {
+	for _, qname := range []string{"realtime", "batch", "throttled", "requests"} {
 		for orgID, oTasks := range CurrentTasks(t, rt, qname) {
 			key := fmt.Sprintf("%s/%d", qname, orgID)
 			actual[key] = make([]TaskInfo, len(oTasks))
@@ -128,7 +128,7 @@ func drainTasks(t *testing.T, rt *runtime.Runtime, perform bool, qnames ...strin
 	counts := make(map[string]int)
 
 	var qs []runtime.TaskQueue
-	for _, q := range []runtime.TaskQueue{rt.Queues.Realtime, rt.Queues.Batch, rt.Queues.Throttled} {
+	for _, q := range rt.Queues.Tasks() {
 		if len(qnames) == 0 || slices.Contains(qnames, fmt.Sprint(q)) {
 			qs = append(qs, q)
 		}

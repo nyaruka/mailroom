@@ -174,7 +174,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 		NewContact: false,
 	})
 	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.MsgDeleted{MsgUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5"})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assert.Equal(t, 2, contactQueueSize())
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
@@ -184,7 +184,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 	makeRequest := &tasks.MakeServiceRequest{ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, makeRequest, false))
 
-	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assert.Equal(t, 0, contactQueueSize())
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
@@ -223,7 +223,7 @@ func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) 
 		Extra:      null.Map[any]{},
 		NewContact: false,
 	})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 
@@ -234,7 +234,7 @@ func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) 
 		rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NULL WHERE uuid = $1`, sessionUUID)
 	}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID}, false))
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT text FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns("<ERROR> 808")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT status, suspended_on FROM flows_flowsession WHERE uuid = $1`, sessionUUID).
@@ -376,7 +376,7 @@ func TestProcessContactQueueResumedByInterrupt(t *testing.T) {
 		Extra:      null.Map[any]{},
 		NewContact: false,
 	})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 
 	// interrupting Ann's session drains her queue without waiting for its response, but interrupting Bob's waiting
@@ -384,7 +384,7 @@ func TestProcessContactQueueResumedByInterrupt(t *testing.T) {
 	interrupt := &tasks.InterruptContacts{ContactIDs: []models.ContactID{testdb.Ann.ID, testdb.Bob.ID}}
 	require.NoError(t, interrupt.Perform(ctx, rt, oa, ""))
 
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("I")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 }

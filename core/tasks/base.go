@@ -117,7 +117,7 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask)
 		return fmt.Errorf("error loading org assets: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, typedTask.Timeout())
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, poppedFromKey{}, task.Queue), typedTask.Timeout())
 	defer cancel()
 
 	start := time.Now()
@@ -129,6 +129,15 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask)
 	}
 
 	return err
+}
+
+type poppedFromKey struct{}
+
+// PoppedFrom returns the name of the queue that the task being performed with the given context was popped from, which
+// is empty for work that isn't a queued task, e.g. a web request
+func PoppedFrom(ctx context.Context) string {
+	name, _ := ctx.Value(poppedFromKey{}).(string)
+	return name
 }
 
 // Queue adds the given task to the given queue
