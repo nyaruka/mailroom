@@ -143,16 +143,12 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 		return fmt.Errorf("error loading contact: %w", err)
 	}
 
-	suspended, err := isSuspended(ctx, rt, contact)
+	suspended, suspendedOn, err := isSuspended(ctx, rt, contact)
 	if err != nil {
 		return err
 	}
 	if suspended {
-		overdue, err := models.SessionSuspendedLongerThan(ctx, rt.DB, contact.CurrentSessionUUID(), ResponseWaitLimit)
-		if err != nil {
-			return err
-		}
-		if !overdue {
+		if suspendedOn == nil || time.Since(*suspendedOn) <= ResponseWaitLimit {
 			return ErrSuspended
 		}
 
@@ -164,7 +160,7 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 		if contact, err = models.LoadContact(ctx, rt.DB, oa, contactID); err != nil {
 			return fmt.Errorf("error reloading contact: %w", err)
 		}
-		if suspended, err = isSuspended(ctx, rt, contact); err != nil || suspended {
+		if suspended, _, err = isSuspended(ctx, rt, contact); err != nil || suspended {
 			return cmp.Or(err, ErrSuspended)
 		}
 	}
@@ -172,16 +168,16 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 	return task.Perform(ctx, rt, oa, contact)
 }
 
-// checks whether the contact's session is suspended at a service request
-func isSuspended(ctx context.Context, rt *runtime.Runtime, contact *models.Contact) (bool, error) {
+// checks whether the contact's session is suspended at a service request, and if so since when
+func isSuspended(ctx context.Context, rt *runtime.Runtime, contact *models.Contact) (bool, *time.Time, error) {
 	if contact.CurrentSessionUUID() == "" {
-		return false, nil
+		return false, nil, nil
 	}
-	status, err := models.GetSessionStatus(ctx, rt.DB, contact.CurrentSessionUUID())
+	status, suspendedOn, err := models.GetSessionStatus(ctx, rt.DB, contact.CurrentSessionUUID())
 	if err != nil {
-		return false, fmt.Errorf("error checking status of contact's session: %w", err)
+		return false, nil, fmt.Errorf("error checking status of contact's session: %w", err)
 	}
-	return status == models.SessionStatusActive, nil
+	return status == models.SessionStatusActive, suspendedOn, nil
 }
 
 // Respond handles the given response to a service request for the contact

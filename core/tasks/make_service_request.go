@@ -51,7 +51,7 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 	// a request that waited in its queue until it was abandoned, or its session was interrupted, would have its response
 	// dropped, so it isn't made. If the session can't be checked, the request is made anyway as the check only saves
 	// making requests.
-	status, err := models.GetSessionStatus(ctx, rt.DB, t.SessionUUID)
+	status, _, err := models.GetSessionStatus(ctx, rt.DB, t.SessionUUID)
 	if err != nil {
 		slog.Error("error checking status of session before service request", "session_uuid", t.SessionUUID, "error", err)
 	} else if status != models.SessionStatusActive {
