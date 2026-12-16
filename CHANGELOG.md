@@ -1,3 +1,7 @@
+## v26.3.204 (2026-12-16)
+ * Queue the contact queue task as process_contact_queue
+ * Pull CI images through mirror.gcr.io
+
 ## v26.3.203 (2026-12-16)
  * Accept process_contact_queue as a name for the contact queue task
 
