@@ -253,19 +253,40 @@ var ErrResponseNotPending = errors.New("session isn't suspended at the service r
 
 // ContinueSession continues the passed in session, suspended at a service request, with the response to that request
 func (s *Scene) ContinueSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session, requestUUID flows.ServiceRequestUUID, responseJSON []byte) error {
+	return s.continueSession(ctx, rt, oa, session, func(pending *flows.PendingRequest) *flows.ServiceResponse {
+		if pending.UUID != requestUUID {
+			return nil
+		}
+		return readServiceResponse(pending.Request, responseJSON)
+	})
+}
+
+// AbandonRequest continues the passed in session, suspended at a service request, with an error response to whichever
+// request that is, for when its response is assumed lost
+func (s *Scene) AbandonRequest(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session) error {
+	return s.continueSession(ctx, rt, oa, session, func(*flows.PendingRequest) *flows.ServiceResponse {
+		return &flows.ServiceResponse{Error: flows.NewServiceError("no response received", "")}
+	})
+}
+
+// continues the passed in session with the response the given function returns for its pending request, or returns
+// ErrResponseNotPending if it has none or the function returns nil
+func (s *Scene) continueSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, session *models.Session, responseFor func(*flows.PendingRequest) *flows.ServiceResponse) error {
 	fs, err := s.loadSession(ctx, rt, oa, session)
 	if err != nil || fs == nil {
 		return err
 	}
 
 	pending := fs.PendingRequest()
-	if pending == nil || pending.UUID != requestUUID {
+	if pending == nil {
+		return ErrResponseNotPending
+	}
+	response := responseFor(pending)
+	if response == nil {
 		return ErrResponseNotPending
 	}
 
-	response := readServiceResponse(pending.Request, responseJSON)
-
-	sprint, err := fs.Respond(ctx, requestUUID, response)
+	sprint, err := fs.Respond(ctx, pending.UUID, response)
 	if err != nil {
 		return fmt.Errorf("error continuing flow: %w", err)
 	}

@@ -210,6 +210,22 @@ func GetSessionStatus(ctx context.Context, db DBorTx, uuid core.SessionUUID) (Se
 	return status, nil
 }
 
+// a suspended session's active runs were last modified by the sprint which suspended it
+const sqlSelectSessionSuspendedLongerThan = `
+SELECT COALESCE(MAX(modified_on) < NOW() - make_interval(secs => $2), FALSE)
+  FROM flows_flowrun
+ WHERE session_uuid = $1 AND status = 'A'`
+
+// SessionSuspendedLongerThan returns whether the given session, suspended at a service request, has been suspended for
+// longer than the given duration
+func SessionSuspendedLongerThan(ctx context.Context, db DBorTx, uuid core.SessionUUID, d time.Duration) (bool, error) {
+	var longer bool
+	if err := db.GetContext(ctx, &longer, sqlSelectSessionSuspendedLongerThan, uuid, d.Seconds()); err != nil {
+		return false, fmt.Errorf("error checking how long session %s has been suspended: %w", uuid, err)
+	}
+	return longer, nil
+}
+
 // GetContactWaitingSession returns the waiting session for the passed in contact if any.
 func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
 	return getContactSession(ctx, rt, mc, SessionStatusWaiting)

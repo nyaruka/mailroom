@@ -159,6 +159,29 @@ func TestGetSessionStatus(t *testing.T) {
 	}
 }
 
+func TestSessionSuspendedLongerThan(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	sessionUUID, runUUID := insertSessionAndRun(t, rt, testdb.Ann, models.FlowTypeMessaging, models.SessionStatusActive, testdb.Favorites, nil)
+
+	longer, err := models.SessionSuspendedLongerThan(ctx, rt.DB, sessionUUID, time.Hour)
+	assert.NoError(t, err)
+	assert.False(t, longer)
+
+	rt.DB.MustExec(`UPDATE flows_flowrun SET modified_on = NOW() - INTERVAL '61 minutes' WHERE uuid = $1`, runUUID)
+
+	longer, err = models.SessionSuspendedLongerThan(ctx, rt.DB, sessionUUID, time.Hour)
+	assert.NoError(t, err)
+	assert.True(t, longer)
+
+	// only active runs count, so a session with none isn't suspended at all
+	rt.DB.MustExec(`UPDATE flows_flowrun SET status = 'W' WHERE uuid = $1`, runUUID)
+
+	longer, err = models.SessionSuspendedLongerThan(ctx, rt.DB, sessionUUID, time.Hour)
+	assert.NoError(t, err)
+	assert.False(t, longer)
+}
+
 func TestGetContactWaitingSession(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 

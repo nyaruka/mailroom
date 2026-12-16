@@ -107,6 +107,44 @@ func FailServiceSession(ctx context.Context, rt *runtime.Runtime, oa *models.Org
 	return failSession(ctx, rt, oa, runner.NewScene(mc, contact))
 }
 
+// abandons the request the contact's session is suspended at, continuing it with an error response, because the
+// response has been waited on so long that it's assumed lost
+func abandonServiceRequest(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mc *models.Contact) error {
+	session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+	if err != nil {
+		return fmt.Errorf("error loading active session for contact %s: %w", mc.UUID(), err)
+	}
+	if session == nil {
+		return nil
+	}
+
+	log := slog.With("contact_id", mc.ID(), "session_uuid", session.UUID)
+	log.Error("abandoning service request whose response never arrived")
+
+	contact, err := mc.EngineContact(oa)
+	if err != nil {
+		return fmt.Errorf("error creating engine contact: %w", err)
+	}
+
+	if session.SessionType == models.FlowTypeVoice {
+		return failSession(ctx, rt, oa, runner.NewScene(mc, contact))
+	}
+
+	scene := runner.NewScene(mc, contact)
+
+	if err := scene.AbandonRequest(ctx, rt, oa, session); err != nil {
+		// a suspended session with no pending request can't be continued, so it's failed rather than left suspended
+		if errors.Is(err, runner.ErrResponseNotPending) {
+			log.Error("failing suspended session with no pending service request")
+
+			return failSession(ctx, rt, oa, runner.NewScene(mc, contact))
+		}
+		return fmt.Errorf("error continuing session without service response: %w", err)
+	}
+
+	return scene.Commit(ctx, rt, oa)
+}
+
 func failSession(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scene *runner.Scene) error {
 	if err := scene.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed); err != nil {
 		return fmt.Errorf("error failing session: %w", err)

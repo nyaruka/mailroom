@@ -160,9 +160,10 @@ func sprintFires(oa *models.OrgAssets, scene *runner.Scene) ([]*models.ContactFi
 	switch scene.Session.Status() {
 	case flows.SessionStatusActive:
 		// the sprint carries on once its service request is responded to, so the only fires done with are those of the
-		// wait it was resumed from, if any
+		// wait it was resumed from, if any. A new session gets its expiration now rather than at its first wait, so that
+		// it ends even if its response is lost.
 		if initial {
-			return nil, hooks.DeleteFiresNone, 0
+			return []*models.ContactFire{sessionExpirationFire(oa, scene.ContactID(), scene.Session)}, hooks.DeleteFiresNone, 0
 		}
 		return nil, hooks.DeleteFiresWaits, 0
 
@@ -223,13 +224,17 @@ func calculateFires(oa *models.OrgAssets, contactID models.ContactID, session fl
 		fires = append(fires, models.NewFireForSession(oa.OrgID(), contactID, session.UUID(), sprint.UUID(), models.ContactFireTypeWaitExpiration, *waitExpiresOn))
 	}
 	if initial && session.Status() == flows.SessionStatusWaiting {
-		// session expiration time is the creation time + 30 days + random time between 0 and 24 hours
-		sessionExpiresOn := session.CreatedOn().Add(SessionExpires).Add(time.Duration(random.IntN(86_400)) * time.Second)
-
-		fires = append(fires, models.NewFireForSession(oa.OrgID(), contactID, session.UUID(), "", models.ContactFireTypeSessionExpiration, sessionExpiresOn))
+		fires = append(fires, sessionExpirationFire(oa, contactID, session))
 	}
 
 	return fires, timeout
+}
+
+// session expiration time is the creation time + 30 days + random time between 0 and 24 hours
+func sessionExpirationFire(oa *models.OrgAssets, contactID models.ContactID, session flows.Session) *models.ContactFire {
+	expiresOn := session.CreatedOn().Add(SessionExpires).Add(time.Duration(random.IntN(86_400)) * time.Second)
+
+	return models.NewFireForSession(oa.OrgID(), contactID, session.UUID(), "", models.ContactFireTypeSessionExpiration, expiresOn)
 }
 
 // looks thru sprint events to figure out if we have a wait on this session and if so what is its expiration and timeout

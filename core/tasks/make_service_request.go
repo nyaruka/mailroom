@@ -48,6 +48,17 @@ func (t *MakeServiceRequest) WithAssets() models.Refresh {
 }
 
 func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
+	// a request that waited in its queue until it was abandoned, or its session was interrupted, would have its response
+	// dropped, so it isn't made. If the session can't be checked, the request is made anyway as the check only saves
+	// making requests.
+	status, err := models.GetSessionStatus(ctx, rt.DB, t.SessionUUID)
+	if err != nil {
+		slog.Error("error checking status of session before service request", "session_uuid", t.SessionUUID, "error", err)
+	} else if status != models.SessionStatusActive {
+		slog.Debug("skipping service request as session is no longer suspended", "session_uuid", t.SessionUUID)
+		return nil
+	}
+
 	responded := &ctasks.ServiceResponded{
 		SessionUUID: t.SessionUUID,
 		RequestUUID: t.RequestUUID,

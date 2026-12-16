@@ -139,7 +139,8 @@ func TestCommitSuspended(t *testing.T) {
 	restore := runner.LeaveSuspended()
 	t.Cleanup(restore)
 
-	// a new session suspended at its first request is stored as active, and is the contact's current session
+	// a new session suspended at its first request is stored as active, is the contact's current session, and gets its
+	// session expiration fire, so that it ends even if its response is lost
 	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
 	annSession := scenes[0].SessionUUID()
 
@@ -148,15 +149,16 @@ func TestCommitSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowrun WHERE session_uuid = $1`, annSession).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid::text, current_flow_uuid::text FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).
 		Columns(map[string]any{"current_session_uuid": string(annSession), "current_flow_uuid": string(flow.UUID)})
-	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Ann.ID).Returns(0)
+	assertdb.Query(t, rt.DB, `SELECT string_agg(fire_type, '' ORDER BY fire_type) FROM contacts_contactfire WHERE contact_id = $1 AND session_uuid = $2`, testdb.Ann.ID, annSession).Returns("S")
 
-	// and can be interrupted
+	// and can be interrupted, which deletes that fire
 	_, _, err = runner.InterruptWithLock(ctx, rt, oa, []models.ContactID{testdb.Ann.ID}, nil, flows.SessionStatusInterrupted)
 	require.NoError(t, err)
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended FROM flows_flowsession WHERE uuid = $1`, annSession).
 		Columns(map[string]any{"status": "I", "not_ended": false})
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns(nil)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Ann.ID).Returns(0)
 
 	// a session which waits, with requests made, gets its wait and session expiration fires
 	restore()
