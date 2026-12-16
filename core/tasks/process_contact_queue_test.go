@@ -191,6 +191,15 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 }
 
 func TestProcessContactQueueAbandonsLostRequest(t *testing.T) {
+	testProcessContactQueueAbandonsLostRequest(t, false)
+}
+
+// a suspended session with no record of when it suspended has its request abandoned too, rather than being left parked
+func TestProcessContactQueueAbandonsRequestWithoutSuspendedOn(t *testing.T) {
+	testProcessContactQueueAbandonsLostRequest(t, true)
+}
+
+func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) {
 	ctx, rt := testsuite.Runtime(t)
 
 	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "../runner/testdata/service_requests.json")
@@ -221,6 +230,9 @@ func TestProcessContactQueueAbandonsLostRequest(t *testing.T) {
 	// but once it's waited too long, the next time the queue is woken, e.g. by a new event, the request is abandoned so
 	// that the flow carries on from its failure, making its next request as normal, and then the event is handled
 	rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NOW() - INTERVAL '61 minutes' WHERE uuid = $1`, sessionUUID)
+	if withoutTime {
+		rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NULL WHERE uuid = $1`, sessionUUID)
+	}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID}, false))
 	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT text FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns("<ERROR> 808")

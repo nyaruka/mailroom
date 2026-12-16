@@ -148,7 +148,8 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 		return err
 	}
 	if suspended {
-		if suspendedOn == nil || time.Since(*suspendedOn) <= ResponseWaitLimit {
+		// a session with no record of when it suspended can't be waited on, so it's treated as having waited too long
+		if suspendedOn != nil && time.Since(*suspendedOn) <= ResponseWaitLimit {
 			return ErrSuspended
 		}
 
