@@ -53,7 +53,7 @@ func TestServiceResponded(t *testing.T) {
 
 	respond := func(uuid flows.ServiceRequestUUID, responseJSON []byte) {
 		testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
-		assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+		assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	}
 
 	assertSession := func(status models.SessionStatus) {

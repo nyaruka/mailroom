@@ -52,18 +52,18 @@ func TestProcessContactQueue(t *testing.T) {
 
 	// only the first task nudged
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, tasksRan)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 }
 
-func TestProcessContactQueueNewTypeName(t *testing.T) {
+func TestProcessContactQueueOldTypeName(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	// queue a contact task with a nudge that uses the new type name
+	// queue a contact task with a nudge that uses the old type name
 	payload := ctasks.Encode(&ctasks.EventReceived{
 		EventUUID:  models.ChannelEventUUID(uuids.NewV7()),
 		EventType:  models.EventTypeStopContact,
@@ -72,13 +72,13 @@ func TestProcessContactQueueNewTypeName(t *testing.T) {
 		Extra:      null.Map[any]{},
 		NewContact: false,
 	}, 0)
-	nudge := runtime.EncodeTask(tasks.TypeProcessContactQueue, int(testdb.Org1.ID), &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID})
+	nudge := runtime.EncodeTask(tasks.TypePerformContactTask, int(testdb.Org1.ID), &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID})
 	owner := queues.OwnerID(fmt.Sprint(testdb.Org1.ID))
 	_, err := rt.Queues.Contacts.Push(ctx, vc, owner, fmt.Sprint(testdb.Ann.ID), payload, false, nudge, false)
 	require.NoError(t, err)
 
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"process_contact_queue": 1}, tasksRan)
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
 
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 }
@@ -90,7 +90,7 @@ func TestProcessContactQueueReleasesNudge(t *testing.T) {
 	defer vc.Close()
 
 	owner, contact := queues.OwnerID(fmt.Sprint(testdb.Org1.ID)), fmt.Sprint(testdb.Ann.ID)
-	nudge := runtime.EncodeTask(tasks.TypePerformContactTask, int(testdb.Org1.ID), &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID})
+	nudge := runtime.EncodeTask(tasks.TypeProcessContactQueue, int(testdb.Org1.ID), &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID})
 	push := func(task []byte, expectNudged bool) {
 		nudged, err := rt.Queues.Contacts.Push(ctx, vc, owner, contact, task, false, nudge, false)
 		require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestProcessContactQueueReleasesNudge(t *testing.T) {
 
 	// the drain skips the unreadable task and carries on
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, tasksRan)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 
 	// and having drained the queue, the next push nudges again
@@ -164,7 +164,7 @@ func TestProcessContactQueueRenudgesWithoutLock(t *testing.T) {
 	require.NoError(t, clocks.Unlock(ctx, rt, oa, locks))
 
 	tasksRan := testsuite.FlushTasks(t, rt)
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, tasksRan)
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, tasksRan)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contact WHERE id = $1 AND status = 'S'`, testdb.Ann.ID).Returns(1)
 }
 
@@ -200,7 +200,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 		NewContact: false,
 	})
 	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.MsgDeleted{MsgUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5"})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assert.Equal(t, 2, contactQueueSize())
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
@@ -210,7 +210,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 	makeRequest := &tasks.MakeServiceRequest{ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, makeRequest, false))
 
-	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"make_service_request": 1, "process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assert.Equal(t, 0, contactQueueSize())
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
@@ -249,7 +249,7 @@ func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) 
 		Extra:      null.Map[any]{},
 		NewContact: false,
 	})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 
@@ -260,7 +260,7 @@ func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) 
 		rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NULL WHERE uuid = $1`, sessionUUID)
 	}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID}, false))
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT text FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns("<ERROR> 808")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT status, suspended_on FROM flows_flowsession WHERE uuid = $1`, sessionUUID).
@@ -313,7 +313,7 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 
 	// it's tried three times, then the session is failed, which like any interrupt of a suspended session queues a
 	// drain of the contact's queue
-	assert.Equal(t, map[string]int{"handle_contact_event": 4}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"process_contact_queue": 4}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("F")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns(nil)
 }
@@ -335,7 +335,7 @@ func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 
 	// the response is tried three times, then failing its session is tried three times before it's given up on
-	assert.Equal(t, map[string]int{"handle_contact_event": 5}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"process_contact_queue": 5}, testsuite.FlushTasks(t, rt))
 	assert.Equal(t, 3, failures)
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 }
@@ -402,7 +402,7 @@ func TestProcessContactQueueResumedByInterrupt(t *testing.T) {
 		Extra:      null.Map[any]{},
 		NewContact: false,
 	})
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 
 	// interrupting Ann's session drains her queue without waiting for its response, but interrupting Bob's waiting
@@ -410,7 +410,7 @@ func TestProcessContactQueueResumedByInterrupt(t *testing.T) {
 	interrupt := &tasks.InterruptContacts{ContactIDs: []models.ContactID{testdb.Ann.ID, testdb.Bob.ID}}
 	require.NoError(t, interrupt.Perform(ctx, rt, oa, ""))
 
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("I")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 }

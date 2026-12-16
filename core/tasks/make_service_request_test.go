@@ -60,7 +60,7 @@ func TestMakeServiceRequest(t *testing.T) {
 
 	// queued as a task, the request is made and its response continues the session to its next request
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, newTask(first), false))
-	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"make_service_request": 1, "process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 
 	second := pendingRequest(t, rt, oa, testdb.Ann)
@@ -156,7 +156,7 @@ func pendingRequest(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, c *
 func queuedResponses(t *testing.T, rt *runtime.Runtime) []*tasks.ProcessContactQueue {
 	var queued []*tasks.ProcessContactQueue
 	for _, qt := range testsuite.CurrentTasks(t, rt, "realtime")[testdb.Org1.ID] {
-		require.Equal(t, tasks.TypePerformContactTask, qt.Type)
+		require.Equal(t, tasks.TypeProcessContactQueue, qt.Type)
 		task := &tasks.ProcessContactQueue{}
 		jsonx.MustUnmarshal(qt.Task, task)
 		queued = append(queued, task)
@@ -209,14 +209,14 @@ func TestAsyncServiceRequests(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Cat.ID).Returns(0)
 
 	// each request is made and its response continues the session, to its next request and then to its wait
-	assert.Equal(t, map[string]int{"make_service_request": 2, "handle_contact_event": 2}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"make_service_request": 2, "process_contact_queue": 2}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("W")
 
 	// resumed, it makes its two remaining requests the same way, and ends as it would with them made inline
 	testsuite.ResumeSession(t, rt, oa, testdb.Cat, "hello")
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("A")
 
-	assert.Equal(t, map[string]int{"make_service_request": 2, "handle_contact_event": 2}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"make_service_request": 2, "process_contact_queue": 2}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("C")
 
 	assertdb.Query(t, rt.DB, `SELECT string_agg(text, '|' ORDER BY id) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Cat.ID).
@@ -235,7 +235,7 @@ func TestAsyncServiceRequests(t *testing.T) {
 
 	// as are the session's further requests, though their responses are handled on the realtime queue
 	assert.Equal(t, map[string]int{"make_service_request": 1}, testsuite.FlushTasks(t, rt, "requests"))
-	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 
 	assert.Equal(t, 0, queuedRequests(1))
 	assert.Equal(t, 1, queuedRequests(0))
