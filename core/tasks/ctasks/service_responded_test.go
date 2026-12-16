@@ -104,10 +104,10 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 	restore := runner.LeaveSuspended()
 	t.Cleanup(restore)
 
-	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Bob, testdb.Cat}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Bob, testdb.Cat, testdb.Dan}, triggers.NewBuilder(flow.Reference()).Manual().Build())
 	restore()
 
-	for i, c := range []*testdb.Contact{testdb.Bob, testdb.Cat} {
+	for i, c := range []*testdb.Contact{testdb.Bob, testdb.Cat, testdb.Dan} {
 		mc, _, _ := c.Load(t, rt, oa)
 		session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
 		require.NoError(t, err)
@@ -123,6 +123,11 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 			require.NoError(t, err)
 		}
 
+		// Dan's session is still active but no longer his current session, so it's left alone rather than continued
+		if c == testdb.Dan {
+			rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = NULL WHERE id = $1`, c.ID)
+		}
+
 		testsuite.QueueServiceResponse(t, rt, testdb.Org1, c, task)
 		testsuite.FlushTasks(t, rt, "realtime")
 	}
@@ -130,6 +135,8 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 	// Bob's unreadable response is a failed request, which the flow carries on from
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("W")
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[1].SessionUUID()).Returns("I")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[2].SessionUUID()).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Dan.ID).Returns(nil)
 }
 
 func TestServiceRespondedFailsSession(t *testing.T) {

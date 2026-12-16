@@ -52,6 +52,13 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 		return nil
 	}
 
+	// continuing a foreground session commits it as the contact's current session, and failing one fails the current
+	// session, so one that's no longer current is left alone rather than taking over the contact
+	if session.SessionType != models.FlowTypeBackground && mc.CurrentSessionUUID() != session.UUID {
+		log.Debug("skipping as session is no longer the contact's current session")
+		return nil
+	}
+
 	contact, err := mc.EngineContact(oa)
 	if err != nil {
 		return fmt.Errorf("error creating engine contact: %w", err)
