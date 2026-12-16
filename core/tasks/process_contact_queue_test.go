@@ -190,6 +190,57 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
 }
 
+func TestProcessContactQueueAbandonsLostRequest(t *testing.T) {
+	testProcessContactQueueAbandonsLostRequest(t, false)
+}
+
+// a suspended session with no record of when it suspended has its request abandoned too, rather than being left parked
+func TestProcessContactQueueAbandonsRequestWithoutSuspendedOn(t *testing.T) {
+	testProcessContactQueueAbandonsLostRequest(t, true)
+}
+
+func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "../runner/testdata/service_requests.json")
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	restore := runner.LeaveSuspended()
+	t.Cleanup(restore)
+
+	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(testFlows[0].Reference()).Manual().Build())
+	sessionUUID := scenes[0].SessionUUID()
+	restore()
+
+	// an event is parked while the session's response could still arrive
+	rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NOW() - INTERVAL '59 minutes' WHERE uuid = $1`, sessionUUID)
+	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.EventReceived{
+		EventUUID:  models.ChannelEventUUID(uuids.NewV7()),
+		EventType:  models.EventTypeStopContact,
+		ChannelID:  testdb.FacebookChannel.ID,
+		URNID:      testdb.Ann.URNID,
+		Extra:      null.Map[any]{},
+		NewContact: false,
+	})
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
+
+	// but once it's waited too long, the next time the queue is woken, e.g. by a new event, the request is abandoned so
+	// that the flow carries on from its failure, making its next request as normal, and then the event is handled
+	rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NOW() - INTERVAL '61 minutes' WHERE uuid = $1`, sessionUUID)
+	if withoutTime {
+		rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = NULL WHERE uuid = $1`, sessionUUID)
+	}
+	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, &tasks.ProcessContactQueue{ContactID: testdb.Ann.ID}, false))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT text FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Ann.ID).Returns("<ERROR> 808")
+	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("S")
+	assertdb.Query(t, rt.DB, `SELECT status, suspended_on FROM flows_flowsession WHERE uuid = $1`, sessionUUID).
+		Columns(map[string]any{"status": "W", "suspended_on": nil})
+}
+
 func TestProcessContactQueueRequeuesResponseWithoutLock(t *testing.T) {
 	ctx, rt := testsuite.Runtime(t)
 

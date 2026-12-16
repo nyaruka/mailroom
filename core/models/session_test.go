@@ -145,17 +145,26 @@ func TestGetSessionStatus(t *testing.T) {
 	waitingUUID := testdb.InsertWaitingSession(t, rt, testdb.Org1, testdb.Ann, models.FlowTypeMessaging, nil, testdb.Favorites)
 	activeUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
 
+	suspendedOn := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
+	rt.DB.MustExec(`UPDATE flows_flowsession SET suspended_on = $2 WHERE uuid = $1`, activeUUID, suspendedOn)
+
 	for _, tc := range []struct {
-		uuid     core.SessionUUID
-		expected models.SessionStatus
+		uuid                core.SessionUUID
+		expectedStatus      models.SessionStatus
+		expectedSuspendedOn *time.Time
 	}{
-		{waitingUUID, models.SessionStatusWaiting},
-		{activeUUID, models.SessionStatusActive},
-		{"0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", ""},
+		{waitingUUID, models.SessionStatusWaiting, nil},
+		{activeUUID, models.SessionStatusActive, &suspendedOn},
+		{"0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", "", nil},
 	} {
-		status, err := models.GetSessionStatus(ctx, rt.DB, tc.uuid)
+		status, suspendedOn, err := models.GetSessionStatus(ctx, rt.DB, tc.uuid)
 		assert.NoError(t, err)
-		assert.Equal(t, tc.expected, status, "status mismatch for session %s", tc.uuid)
+		assert.Equal(t, tc.expectedStatus, status, "status mismatch for session %s", tc.uuid)
+		if tc.expectedSuspendedOn != nil {
+			assert.True(t, tc.expectedSuspendedOn.Equal(*suspendedOn), "suspended on mismatch for session %s", tc.uuid)
+		} else {
+			assert.Nil(t, suspendedOn, "suspended on mismatch for session %s", tc.uuid)
+		}
 	}
 }
 

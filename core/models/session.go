@@ -52,6 +52,7 @@ type Session struct {
 	Output          []byte
 	CreatedOn       time.Time
 	EndedOn         *time.Time
+	SuspendedOn     *time.Time
 }
 
 // NewSession creates a db session from the passed in engine session
@@ -69,14 +70,24 @@ func NewSession(oa *OrgAssets, fs flows.Session, sprint flows.Sprint, call *Call
 		s.CallUUID = call.UUID()
 	}
 
-	if s.Status != SessionStatusWaiting && s.Status != SessionStatusActive {
-		now := time.Now()
-		s.EndedOn = &now
-	}
-
+	s.setTimes()
 	s.CurrentFlowUUID = currentFlowUUID(fs)
 
 	return s
+}
+
+// sets when the session ended or suspended at a service request from its status
+func (s *Session) setTimes() {
+	now := time.Now()
+	s.EndedOn, s.SuspendedOn = nil, nil
+
+	switch s.Status {
+	case SessionStatusWaiting:
+	case SessionStatusActive:
+		s.SuspendedOn = &now
+	default:
+		s.EndedOn = &now
+	}
 }
 
 // CurrentRun gets the run a session is waiting in or, if it's suspended at a service request, the run making it
@@ -136,7 +147,7 @@ func (s *Session) EngineSession(ctx context.Context, rt *runtime.Runtime, sa flo
 }
 
 const sqlUpdateSessionDB = `
-UPDATE flows_flowsession SET output = :output, status = :status, last_sprint_uuid = :last_sprint_uuid, ended_on = :ended_on, current_flow_uuid = :current_flow_uuid 
+UPDATE flows_flowsession SET output = :output, status = :status, last_sprint_uuid = :last_sprint_uuid, ended_on = :ended_on, suspended_on = :suspended_on, current_flow_uuid = :current_flow_uuid 
  WHERE uuid = :uuid`
 
 // Update updates the session based on the state passed in from our engine session, this also takes care of applying any event hooks
@@ -144,12 +155,7 @@ func (s *Session) Update(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, 
 	s.Output = jsonx.MustMarshal(fs)
 	s.Status = sessionStatusMap[fs.Status()]
 	s.LastSprintUUID = sprint.UUID()
-
-	if s.Status != SessionStatusWaiting && s.Status != SessionStatusActive {
-		now := time.Now()
-		s.EndedOn = &now
-	}
-
+	s.setTimes()
 	s.CurrentFlowUUID = currentFlowUUID(fs)
 
 	dbs := &dbSession{
@@ -163,6 +169,7 @@ func (s *Session) Update(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, 
 		Output:          null.String(s.Output),
 		CreatedOn:       s.CreatedOn,
 		EndedOn:         s.EndedOn,
+		SuspendedOn:     s.SuspendedOn,
 	}
 
 	// write our new session state to the db
@@ -193,21 +200,25 @@ func IsCurrentSession(ctx context.Context, db DBorTx, contactID ContactID, sessi
 }
 
 const sqlSelectSessionByUUID = `
-SELECT uuid, contact_uuid, session_type, status, last_sprint_uuid, current_flow_uuid, output, created_on, ended_on, call_uuid
+SELECT uuid, contact_uuid, session_type, status, last_sprint_uuid, current_flow_uuid, output, created_on, ended_on, suspended_on, call_uuid
   FROM flows_flowsession fs
  WHERE uuid = $1`
 
-// GetSessionStatus returns the status of the given session, or an empty status if it doesn't exist
-func GetSessionStatus(ctx context.Context, db DBorTx, uuid core.SessionUUID) (SessionStatus, error) {
-	var status SessionStatus
-	err := db.GetContext(ctx, &status, `SELECT status FROM flows_flowsession WHERE uuid = $1`, uuid)
+// GetSessionStatus returns the status of the given session, or an empty status if it doesn't exist, and if it's
+// suspended at a service request, when it suspended
+func GetSessionStatus(ctx context.Context, db DBorTx, uuid core.SessionUUID) (SessionStatus, *time.Time, error) {
+	var row struct {
+		Status      SessionStatus `db:"status"`
+		SuspendedOn *time.Time    `db:"suspended_on"`
+	}
+	err := db.GetContext(ctx, &row, `SELECT status, suspended_on FROM flows_flowsession WHERE uuid = $1`, uuid)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return "", nil, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("error selecting status of session %s: %w", uuid, err)
+		return "", nil, fmt.Errorf("error selecting status of session %s: %w", uuid, err)
 	}
-	return status, nil
+	return row.Status, row.SuspendedOn, nil
 }
 
 // GetContactWaitingSession returns the waiting session for the passed in contact if any.
@@ -265,13 +276,14 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 		Output:          []byte(dbs.Output),
 		CreatedOn:       dbs.CreatedOn,
 		EndedOn:         dbs.EndedOn,
+		SuspendedOn:     dbs.SuspendedOn,
 	}, nil
 }
 
 // the old status is read from a locked subquery as RETURNING only sees the updated row
 const sqlInterruptSessions = `
 UPDATE flows_flowsession s
-   SET status = $2, ended_on = NOW(), current_flow_uuid = NULL
+   SET status = $2, ended_on = NOW(), suspended_on = NULL, current_flow_uuid = NULL
   FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('A', 'W') FOR UPDATE) o
  WHERE s.uuid = o.uuid
 RETURNING s.uuid, o.status`
@@ -427,12 +439,13 @@ type dbSession struct {
 	Output          null.String      `db:"output"`
 	CreatedOn       time.Time        `db:"created_on"`
 	EndedOn         *time.Time       `db:"ended_on"`
+	SuspendedOn     *time.Time       `db:"suspended_on"`
 }
 
 const sqlInsertSessionDB = `
 INSERT INTO
-	flows_flowsession( uuid,  contact_uuid,  session_type,  status,  last_sprint_uuid,  current_flow_uuid,  output,  created_on,  ended_on,  call_uuid)
-               VALUES(:uuid, :contact_uuid, :session_type, :status, :last_sprint_uuid, :current_flow_uuid, :output, :created_on, :ended_on, :call_uuid)`
+	flows_flowsession( uuid,  contact_uuid,  session_type,  status,  last_sprint_uuid,  current_flow_uuid,  output,  created_on,  ended_on,  suspended_on,  call_uuid)
+               VALUES(:uuid, :contact_uuid, :session_type, :status, :last_sprint_uuid, :current_flow_uuid, :output, :created_on, :ended_on, :suspended_on, :call_uuid)`
 
 func insertDatabaseSessions(ctx context.Context, tx *sqlx.Tx, sessions []*Session) error {
 	dbss := make([]*dbSession, len(sessions))
@@ -448,6 +461,7 @@ func insertDatabaseSessions(ctx context.Context, tx *sqlx.Tx, sessions []*Sessio
 			Output:          null.String(s.Output),
 			CreatedOn:       s.CreatedOn,
 			EndedOn:         s.EndedOn,
+			SuspendedOn:     s.SuspendedOn,
 		}
 	}
 

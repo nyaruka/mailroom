@@ -84,10 +84,12 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
 	require.NoError(t, err)
 
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Ann, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+
 	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
 	task := &tasks.MakeServiceRequest{
 		ContactID:   testdb.Ann.ID,
-		SessionUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5",
+		SessionUUID: sessionUUID,
 		RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5",
 		Request:     jsonx.MustMarshal(request),
 	}
@@ -116,6 +118,18 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 
 	require.NoError(t, task.Perform(ctx, rt, oa, ""))
 	assertResponded(`{"error": {"text": "panic doing request: boom"}}`)
+
+	// a request for a session no longer suspended, e.g. because its request was abandoned, isn't made
+	requested := false
+	tasks.MockServiceRequests(func(context.Context, flows.Services, *models.OrgAssets, []byte) ([]byte, error) {
+		requested = true
+		return []byte(`{}`), nil
+	})
+	rt.DB.MustExec(`UPDATE flows_flowsession SET status = 'W' WHERE uuid = $1`, sessionUUID)
+
+	require.NoError(t, task.Perform(ctx, rt, oa, ""))
+	assert.False(t, requested)
+	assert.Len(t, queuedResponses(t, rt), 0)
 }
 
 // returns the request the given contact's session is suspended at

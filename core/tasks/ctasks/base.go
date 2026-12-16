@@ -1,6 +1,7 @@
 package ctasks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -125,8 +126,14 @@ func countCreatedContact(ctx context.Context, rt *runtime.Runtime, oa *models.Or
 // a service request, and so has to wait for the response to be handled first
 var ErrSuspended = errors.New("contact's session is suspended at a service request")
 
+// ResponseWaitLimit is how long a session can be suspended at a service request before its response is assumed lost.
+// Responses normally arrive within minutes, as errors if need be, so one this late was lost to a crash or outage.
+const ResponseWaitLimit = time.Hour
+
 // Perform performs the given contact task, unless the contact's session is suspended at a service request, since the
-// task could then change how its flow behaves, e.g. a message which triggers a flow would interrupt the session.
+// task could then change how its flow behaves, e.g. a message which triggers a flow would interrupt the session. If
+// the session has been suspended longer than ResponseWaitLimit, its request is abandoned instead so that the task can
+// be performed.
 func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactID models.ContactID, task Task) error {
 	contact, err := models.LoadContact(ctx, rt.DB, oa, contactID)
 	if err != nil {
@@ -136,17 +143,42 @@ func Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, con
 		return fmt.Errorf("error loading contact: %w", err)
 	}
 
-	if contact.CurrentSessionUUID() != "" {
-		status, err := models.GetSessionStatus(ctx, rt.DB, contact.CurrentSessionUUID())
-		if err != nil {
-			return fmt.Errorf("error checking status of contact's session: %w", err)
-		}
-		if status == models.SessionStatusActive {
+	suspended, suspendedOn, err := isSuspended(ctx, rt, contact)
+	if err != nil {
+		return err
+	}
+	if suspended {
+		// a session with no record of when it suspended can't be waited on, so it's treated as having waited too long
+		if suspendedOn != nil && time.Since(*suspendedOn) <= ResponseWaitLimit {
 			return ErrSuspended
+		}
+
+		if err := abandonServiceRequest(ctx, rt, oa, contact); err != nil {
+			return fmt.Errorf("error abandoning service request: %w", err)
+		}
+
+		// abandoning it may have left the session suspended at another request
+		if contact, err = models.LoadContact(ctx, rt.DB, oa, contactID); err != nil {
+			return fmt.Errorf("error reloading contact: %w", err)
+		}
+		if suspended, _, err = isSuspended(ctx, rt, contact); err != nil || suspended {
+			return cmp.Or(err, ErrSuspended)
 		}
 	}
 
 	return task.Perform(ctx, rt, oa, contact)
+}
+
+// checks whether the contact's session is suspended at a service request, and if so since when
+func isSuspended(ctx context.Context, rt *runtime.Runtime, contact *models.Contact) (bool, *time.Time, error) {
+	if contact.CurrentSessionUUID() == "" {
+		return false, nil, nil
+	}
+	status, suspendedOn, err := models.GetSessionStatus(ctx, rt.DB, contact.CurrentSessionUUID())
+	if err != nil {
+		return false, nil, fmt.Errorf("error checking status of contact's session: %w", err)
+	}
+	return status == models.SessionStatusActive, suspendedOn, nil
 }
 
 // Respond handles the given response to a service request for the contact
