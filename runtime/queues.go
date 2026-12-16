@@ -27,6 +27,9 @@ type Queues struct {
 	Batch     TaskQueue
 	Throttled TaskQueue
 
+	// service requests made outside of flow handling, kept apart so that slow requests can't hold up other tasks
+	Requests TaskQueue
+
 	// per-contact queues, nudged via the realtime queue. Courier pushes onto these too so its keys have to match.
 	Contacts *queues.ContactsV1
 
@@ -42,15 +45,22 @@ func newQueues(cfg *Config) *Queues {
 		Realtime:  realtime,
 		Batch:     NewFairQueue("batch", int(float64(cfg.WorkersBatch)*cfg.WorkerOwnerLimit), taskLease),
 		Throttled: NewFairQueue("throttled", int(float64(cfg.WorkersThrottled)*cfg.WorkerOwnerLimit), taskLease),
+		Requests:  NewFairQueue("requests", cfg.RequestsOwnerLimit, taskLease),
 		Contacts:  queues.NewContactsV1("c", realtime.base, contactNudgeTTL),
 		Courier:   queues.NewMsgsV2("msgs"),
 	}
+}
+
+// Tasks returns the queues which hold tasks, as opposed to contacts' events or messages
+func (q *Queues) Tasks() []TaskQueue {
+	return []TaskQueue{q.Realtime, q.Batch, q.Throttled, q.Requests}
 }
 
 // QueuedTask is a wrapper for encoding a task
 type QueuedTask struct {
 	ID         queues.TaskID   `json:"-"`
 	OwnerID    int             `json:"-"`
+	Queue      string          `json:"-"` // name of the queue it was popped from
 	Type       string          `json:"type"`
 	Task       json.RawMessage `json:"task"`
 	QueuedOn   time.Time       `json:"queued_on"`
@@ -70,6 +80,7 @@ type TaskQueue interface {
 	Queued(ctx context.Context, vc valkey.Conn) ([]int, error)
 	Paused(ctx context.Context, vc valkey.Conn) ([]int, error)
 	Size(ctx context.Context, vc valkey.Conn) (int, error)
+	OwnerSize(ctx context.Context, vc valkey.Conn, ownerID int) (int, error)
 	Dump(ctx context.Context, vc valkey.Conn) ([]byte, error)
 }
 
@@ -121,6 +132,7 @@ func (q *FairQueue) Pop(ctx context.Context, vc valkey.Conn) (*QueuedTask, error
 
 	task.ID = taskID
 	task.OwnerID, _ = strconv.Atoi(string(ownerID))
+	task.Queue = q.name
 
 	return task, nil
 }
@@ -205,6 +217,11 @@ func (q *FairQueue) Size(ctx context.Context, vc valkey.Conn) (int, error) {
 	}
 
 	return total, nil
+}
+
+// OwnerSize returns the number of tasks queued for the given owner, not counting those in progress
+func (q *FairQueue) OwnerSize(ctx context.Context, vc valkey.Conn, ownerID int) (int, error) {
+	return q.base.Size(ctx, vc, queues.OwnerID(fmt.Sprint(ownerID)))
 }
 
 func (q *FairQueue) Pause(ctx context.Context, vc valkey.Conn, ownerID int) error {

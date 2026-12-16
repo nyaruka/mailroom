@@ -26,6 +26,9 @@ type ServiceResponded struct {
 	RequestUUID flows.ServiceRequestUUID `json:"request_uuid" validate:"required"`
 	Response    json.RawMessage          `json:"response"     validate:"required"`
 	RespondedOn time.Time                `json:"responded_on"`
+
+	// whether the request was from bulk work, so that any further requests from the session are queued as such
+	Bulk bool `json:"bulk,omitempty"`
 }
 
 func (t *ServiceResponded) Type() string {
@@ -33,6 +36,10 @@ func (t *ServiceResponded) Type() string {
 }
 
 func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mc *models.Contact) error {
+	if t.Bulk {
+		ctx = runner.WithBulk(ctx)
+	}
+
 	log := slog.With("ctask", "service_responded", "contact_id", mc.ID(), "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID)
 
 	// the session may have been interrupted while its request was being made, which leaves nothing to continue

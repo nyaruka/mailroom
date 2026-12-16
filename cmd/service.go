@@ -79,6 +79,7 @@ type service struct {
 	realtimeForeman  *worker.Foreman
 	batchForeman     *worker.Foreman
 	throttledForeman *worker.Foreman
+	requestsForeman  *worker.Foreman
 
 	webserver *web.Server
 
@@ -128,9 +129,11 @@ func startService(rt *runtime.Runtime) (*service, error) {
 	s.realtimeForeman = worker.NewForeman(rt, rt.Queues.Realtime, c.WorkersRealtime)
 	s.batchForeman = worker.NewForeman(rt, rt.Queues.Batch, c.WorkersBatch)
 	s.throttledForeman = worker.NewForeman(rt, rt.Queues.Throttled, c.WorkersThrottled)
+	s.requestsForeman = worker.NewForeman(rt, rt.Queues.Requests, c.WorkersRequests)
 	s.realtimeForeman.Start(s.workersWG)
 	s.batchForeman.Start(s.workersWG)
 	s.throttledForeman.Start(s.workersWG)
+	s.requestsForeman.Start(s.workersWG)
 
 	// start our web server
 	s.webserver = web.NewServer(s.ctx, rt, s.workersWG)
@@ -153,6 +156,7 @@ func (s *service) stop() {
 	s.realtimeForeman.Stop()
 	s.batchForeman.Stop()
 	s.throttledForeman.Stop()
+	s.requestsForeman.Stop()
 
 	close(s.quit) // tell workers and crons to stop
 	s.cancel()

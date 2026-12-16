@@ -22,6 +22,7 @@ func TestReconcileQueues(t *testing.T) {
 		"realtime_released": 0, "realtime_claimed": 0,
 		"batch_released": 0, "batch_claimed": 0,
 		"throttled_released": 0, "throttled_claimed": 0,
+		"requests_released": 0, "requests_claimed": 0,
 	}, res)
 
 	_, err = rt.Queues.Batch.Push(ctx, vc, "type1", 1, "task1", false)
@@ -41,6 +42,7 @@ func TestReconcileQueues(t *testing.T) {
 		"realtime_released": 0, "realtime_claimed": 0,
 		"batch_released": 3, "batch_claimed": 1,
 		"throttled_released": 0, "throttled_claimed": 0,
+		"requests_released": 0, "requests_claimed": 0,
 	}, res)
 
 	assertvk.ZGetAll(t, vc, "{tasks:batch}:active", map[string]float64{"1": 1})

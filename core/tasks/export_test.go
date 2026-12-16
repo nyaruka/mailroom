@@ -29,5 +29,3 @@ func MockRespond(fn func(context.Context, *runtime.Runtime, *models.OrgAssets, m
 	respond = fn
 	return func() { respond = ctasks.Respond }
 }
-
-var WithRetries = withRetries

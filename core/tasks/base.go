@@ -10,6 +10,7 @@ import (
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/utils"
 	"github.com/nyaruka/mailroom/v26/core/models"
+	"github.com/nyaruka/mailroom/v26/core/runner"
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
@@ -115,6 +116,10 @@ func Perform(ctx context.Context, rt *runtime.Runtime, task *runtime.QueuedTask)
 	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, models.OrgID(task.OwnerID), typedTask.WithAssets())
 	if err != nil {
 		return fmt.Errorf("error loading org assets: %w", err)
+	}
+
+	if task.Queue == fmt.Sprint(rt.Queues.Throttled) || task.Queue == fmt.Sprint(rt.Queues.Batch) {
+		ctx = runner.WithBulk(ctx)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, typedTask.Timeout())

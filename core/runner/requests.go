@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/flows/engine"
@@ -73,9 +74,14 @@ func LeaveSuspended() func() {
 }
 
 // makes each service request the given session is suspended at and continues it with the response, until it's no
-// longer suspended, returning the given sprint joined with the parts which followed it
+// longer suspended or is suspended at a request to be made asynchronously, returning the given sprint joined with the
+// parts which followed it
 func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.Session, sprint flows.Sprint) (flows.Sprint, error) {
 	for pending := session.PendingRequest(); pending != nil; pending = session.PendingRequest() {
+		if isAsync(rt, session, pending.Request) {
+			break
+		}
+
 		response := makeServiceRequest(ctx, session.Engine().Services(), session.Assets(), pending.Request)
 
 		next, err := session.Respond(ctx, pending.UUID, response)
@@ -86,4 +92,30 @@ func respondToRequests(ctx context.Context, rt *runtime.Runtime, session flows.S
 		sprint = engine.JoinSprints(sprint, next)
 	}
 	return sprint, nil
+}
+
+// whether the given request should be made after the session is committed suspended at it, rather than now. Only
+// messaging sessions are, since a response continues the contact's current session, which a background session never
+// is, and voice handlers answer the provider with the call's next instructions.
+func isAsync(rt *runtime.Runtime, session flows.Session, request flows.ServiceRequest) bool {
+	if session.Type() != flows.FlowTypeMessaging || !slices.Contains(rt.Config.AsyncRequestTypes, request.Type()) {
+		return false
+	}
+
+	orgs := rt.Config.AsyncRequestOrgs
+	return len(orgs) == 0 || slices.Contains(orgs, int(session.Assets().Source().(*models.OrgAssets).OrgID()))
+}
+
+type bulkKey struct{}
+
+// WithBulk marks the given context as being for bulk work, like a flow start batch or campaign fire, whose service
+// requests are queued behind an org's others
+func WithBulk(ctx context.Context) context.Context {
+	return context.WithValue(ctx, bulkKey{}, true)
+}
+
+// IsBulk returns whether the given context is for bulk work
+func IsBulk(ctx context.Context) bool {
+	bulk, _ := ctx.Value(bulkKey{}).(bool)
+	return bulk
 }

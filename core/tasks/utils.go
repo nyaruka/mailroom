@@ -73,9 +73,9 @@ redis.call('EXPIRE', KEYS[1], ARGV[2])
 return val
 `)
 
-// calls the given function until it succeeds, up to the given number of attempts, waiting between them, and returns the
-// last error if it never does
-func withRetries(attempts int, wait time.Duration, fn func() error) error {
+// WithRetries calls the given function until it succeeds, up to the given number of attempts, waiting between them, and
+// returns the last error if it never does
+func WithRetries(attempts int, wait time.Duration, fn func() error) error {
 	var err error
 	for attempt := range attempts {
 		if attempt > 0 {

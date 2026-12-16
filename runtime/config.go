@@ -38,10 +38,15 @@ type Config struct {
 	AttachmentDomain string `help:"the domain that will be used for relative attachment"`
 	SpoolDir         string `help:"the directory to use for spool files"`
 
-	WorkersRealtime  int     `help:"the number of workers for the realtime task queue (set to 0 to disable processing of realtime tasks on this node)"`
-	WorkersBatch     int     `help:"the number of workers for the batch task queue (set to 0 to disable processing of batch tasks on this node)"`
-	WorkersThrottled int     `help:"the number of workers for the throttled task queue (set to 0 to disable processing of throttled tasks on this node)"`
-	WorkerOwnerLimit float64 `help:"the maximum number of workers, across nodes, available to a single owner, as a fraction of the per node worker counts"`
+	WorkersRealtime    int     `help:"the number of workers for the realtime task queue (set to 0 to disable processing of realtime tasks on this node)"`
+	WorkersBatch       int     `help:"the number of workers for the batch task queue (set to 0 to disable processing of batch tasks on this node)"`
+	WorkersThrottled   int     `help:"the number of workers for the throttled task queue (set to 0 to disable processing of throttled tasks on this node)"`
+	WorkerOwnerLimit   float64 `help:"the maximum number of workers, across nodes, available to a single owner, as a fraction of the per node worker counts"`
+	WorkersRequests    int     `help:"the number of workers for the service requests task queue (set to 0 to disable making service requests on this node)"`
+	RequestsOwnerLimit int     `help:"the maximum number of service requests, across nodes, a single owner can have in progress"`
+
+	AsyncRequestTypes []string `help:"comma separated list of service request types which are made asynchronously, e.g. webhook_call, rather than inside flow handling"`
+	AsyncRequestOrgs  []int    `help:"comma separated list of org IDs whose service requests can be made asynchronously, empty meaning all orgs"`
 
 	DefaultContactLimit int `help:"the maximum number of contacts a workspace can have, when not set on the workspace itself, zero means no limit"`
 
@@ -118,10 +123,12 @@ func NewDefaultConfig() *Config {
 		EmbeddingsEndpoint: "http://localhost:3000/v1",
 		EmbeddingsModel:    "intfloat/multilingual-e5-small",
 
-		WorkersRealtime:  32,
-		WorkersBatch:     8,
-		WorkersThrottled: 8,
-		WorkerOwnerLimit: 0.5,
+		WorkersRealtime:    32,
+		WorkersBatch:       8,
+		WorkersThrottled:   8,
+		WorkerOwnerLimit:   0.5,
+		WorkersRequests:    64,
+		RequestsOwnerLimit: 16,
 
 		DefaultContactLimit: 10_000_000,
 

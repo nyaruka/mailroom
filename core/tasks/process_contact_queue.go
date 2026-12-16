@@ -126,7 +126,7 @@ func (t *ProcessContactQueue) Perform(ctx context.Context, rt *runtime.Runtime, 
 			pushBack := func() error {
 				return pushContactTask(context.WithoutCancel(ctx), rt, oa.OrgID(), t.ContactID, event, true)
 			}
-			if err := withRetries(3, 100*time.Millisecond, pushBack); err != nil {
+			if err := WithRetries(3, 100*time.Millisecond, pushBack); err != nil {
 				log.Error("error requeuing contact event while session is suspended, event lost", "error", err)
 			}
 			drained = true

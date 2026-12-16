@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nyaruka/mailroom/v26/core/models"
+	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"golang.org/x/exp/maps"
 )
@@ -26,7 +27,8 @@ func (c *ThrottleQueueCron) Next(last time.Time) time.Time {
 	return Next(last, time.Second*10)
 }
 
-// Run throttles processing of starts based on that org's current outbox size
+// Run throttles processing of bulk work for orgs with too many messages in their outboxes or too many service
+// requests queued
 func (c *ThrottleQueueCron) Run(ctx context.Context, rt *runtime.Runtime) (map[string]any, error) {
 	vc := rt.VK.Get()
 	defer vc.Close()
@@ -55,10 +57,24 @@ func (c *ThrottleQueueCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 		return nil, fmt.Errorf("error getting outbox counts: %w", err)
 	}
 
+	// and whether each has too many service requests queued
+	overRequests := make(map[models.OrgID]bool, len(orgIDs))
+	for orgID := range orgIDs {
+		size, err := rt.Queues.Requests.OwnerSize(ctx, vc, int(orgID))
+		if err != nil {
+			return nil, fmt.Errorf("error getting queued service requests for org %d: %w", orgID, err)
+		}
+		overRequests[orgID] = size >= tasks.MaxQueuedRequests
+	}
+
+	shouldPause := func(orgID models.OrgID) bool {
+		return outboxCounts[orgID] >= throttleOutboxThreshold || overRequests[orgID]
+	}
+
 	numPaused, numResumed := 0, 0
 
 	for _, ownerID := range ownersQueued {
-		if outboxCounts[models.OrgID(ownerID)] >= throttleOutboxThreshold && !slices.Contains(ownersPaused, ownerID) {
+		if shouldPause(models.OrgID(ownerID)) && !slices.Contains(ownersPaused, ownerID) {
 			if err := rt.Queues.Throttled.Pause(ctx, vc, int(ownerID)); err != nil {
 				return nil, fmt.Errorf("error pausing org %d: %w", ownerID, err)
 			}
@@ -67,7 +83,7 @@ func (c *ThrottleQueueCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 	}
 
 	for _, ownerID := range ownersPaused {
-		if outboxCounts[models.OrgID(ownerID)] < throttleOutboxThreshold {
+		if !shouldPause(models.OrgID(ownerID)) {
 			if err := rt.Queues.Throttled.Resume(ctx, vc, int(ownerID)); err != nil {
 				return nil, fmt.Errorf("error resuming org %d: %w", ownerID, err)
 			}

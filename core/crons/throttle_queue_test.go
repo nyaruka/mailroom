@@ -1,6 +1,7 @@
 package crons_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/nyaruka/mailroom/v26/core/crons"
@@ -39,6 +40,24 @@ func TestThrottleQueue(t *testing.T) {
 	rt.DB.MustExec(`INSERT INTO orgs_itemcount(org_id, scope, count, is_squashed) VALUES ($1, 'msgs:folder:O', -10000, FALSE)`, testdb.Org1.ID)
 
 	models.FlushCache()
+
+	res, err = cron.Run(ctx, rt)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"paused": 0, "resumed": 1}, res)
+
+	// an org with too many service requests queued is paused too
+	for i := range 200 {
+		_, err = rt.Queues.Requests.Push(ctx, vc, "make_service_request", int(testdb.Org1.ID), fmt.Sprintf("request%d", i), false)
+		require.NoError(t, err)
+	}
+
+	res, err = cron.Run(ctx, rt)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"paused": 1, "resumed": 0}, res)
+
+	// until enough of them have been made
+	_, err = rt.Queues.Requests.Pop(ctx, vc)
+	require.NoError(t, err)
 
 	res, err = cron.Run(ctx, rt)
 	require.NoError(t, err)

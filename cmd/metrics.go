@@ -51,8 +51,6 @@ func (s *service) reportMetrics(ctx context.Context) (int, error) {
 
 	metrics := s.rt.Stats.Extract().ToMetrics(s.rt.Config.MetricsReporting == "advanced")
 
-	realtimeSize, batchSize, throttledSize := getQueueSizes(ctx, s.rt)
-
 	// calculate DB and valkey stats
 	dbStats := s.rt.DB.Stats()
 	vkStats := s.rt.VK.Stats()
@@ -68,11 +66,12 @@ func (s *service) reportMetrics(ctx context.Context) (int, error) {
 		cwatch.Datum("DBConnectionWaitDuration", float64(dbWaitDurationInPeriod)/float64(time.Second), types.StandardUnitSeconds),
 		cwatch.Datum("ValkeyConnectionsInUse", float64(vkStats.ActiveCount), types.StandardUnitCount),
 		cwatch.Datum("ValkeyConnectionsWaitDuration", float64(vkWaitDurationInPeriod)/float64(time.Second), types.StandardUnitSeconds),
-		cwatch.Datum("QueuedTasks", float64(realtimeSize), types.StandardUnitCount, cwatch.Dimension("QueueName", "realtime")),
-		cwatch.Datum("QueuedTasks", float64(batchSize), types.StandardUnitCount, cwatch.Dimension("QueueName", "batch")),
-		cwatch.Datum("QueuedTasks", float64(throttledSize), types.StandardUnitCount, cwatch.Dimension("QueueName", "throttled")),
 		cwatch.Datum("DynamoSpooledItems", float64(s.rt.Dynamo.Spool.Size()), types.StandardUnitCount),
 	)
+
+	for name, size := range getQueueSizes(ctx, s.rt) {
+		metrics = append(metrics, cwatch.Datum("QueuedTasks", float64(size), types.StandardUnitCount, cwatch.Dimension("QueueName", name)))
+	}
 
 	metrics = append(metrics,
 		cwatch.Datum("ElasticSpooledItems", float64(s.rt.ES.Spool.Size()), types.StandardUnitCount),
@@ -85,22 +84,17 @@ func (s *service) reportMetrics(ctx context.Context) (int, error) {
 	return len(metrics), nil
 }
 
-func getQueueSizes(ctx context.Context, rt *runtime.Runtime) (int, int, int) {
+func getQueueSizes(ctx context.Context, rt *runtime.Runtime) map[string]int {
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	realtime, err := rt.Queues.Realtime.Size(ctx, vc)
-	if err != nil {
-		slog.Error("error calculating realtime queue size", "error", err)
+	sizes := make(map[string]int, 4)
+	for _, q := range rt.Queues.Tasks() {
+		size, err := q.Size(ctx, vc)
+		if err != nil {
+			slog.Error("error calculating queue size", "queue", q, "error", err)
+		}
+		sizes[fmt.Sprint(q)] = size
 	}
-	batch, err := rt.Queues.Batch.Size(ctx, vc)
-	if err != nil {
-		slog.Error("error calculating batch queue size", "error", err)
-	}
-	throttled, err := rt.Queues.Throttled.Size(ctx, vc)
-	if err != nil {
-		slog.Error("error calculating throttled queue size", "error", err)
-	}
-
-	return realtime, batch, throttled
+	return sizes
 }

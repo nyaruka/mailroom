@@ -1,9 +1,14 @@
 package tasks_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
+	valkey "github.com/gomodule/redigo/redis"
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/goflow/assets"
@@ -55,7 +60,7 @@ func TestMakeServiceRequest(t *testing.T) {
 
 	// queued as a task, the request is made and its response continues the session to its next request
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, newTask(first), false))
-	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt))
+	assert.Equal(t, map[string]int{"make_service_request": 1, "handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
 
 	second := pendingRequest(t, rt, oa, testdb.Ann)
@@ -73,7 +78,7 @@ func TestMakeServiceRequest(t *testing.T) {
 	assert.JSONEq(t, `{"error": {"text": "error reading request: unknown type: 'fax'"}}`, string(queued[0].Response.Response))
 
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, queued[0].Response)
-	testsuite.FlushTasks(t, rt)
+	testsuite.FlushTasks(t, rt, "realtime")
 
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("W")
 }
@@ -158,4 +163,125 @@ func queuedResponses(t *testing.T, rt *runtime.Runtime) []*tasks.ProcessContactQ
 	}
 	testsuite.ClearTasks(t, rt)
 	return queued
+}
+
+func TestAsyncServiceRequests(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "../runner/testdata/service_requests.json")
+	flow := testFlows[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	queuedRequests := func(priority int) int {
+		n, err := valkey.Int(vc.Do("LLEN", fmt.Sprintf("{tasks:requests}:o:%d/%d", testdb.Org1.ID, priority)))
+		require.NoError(t, err)
+		return n
+	}
+
+	// requests of types not made asynchronously are made inline
+	rt.Config.AsyncRequestTypes = []string{"webhook_call"}
+
+	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE contact_uuid = $1`, testdb.Ann.UUID).Returns("W")
+	assert.Equal(t, 0, queuedRequests(1))
+
+	// as are those of orgs which aren't listed
+	rt.Config.AsyncRequestTypes = []string{"model_generate"}
+	rt.Config.AsyncRequestOrgs = []int{int(testdb.Org2.ID)}
+
+	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Bob}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE contact_uuid = $1`, testdb.Bob.UUID).Returns("W")
+	assert.Equal(t, 0, queuedRequests(1))
+
+	// otherwise the session is committed suspended at the request, which is queued ahead of the org's bulk requests
+	rt.Config.AsyncRequestOrgs = nil
+
+	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Cat}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	catSession := scenes[0].SessionUUID()
+
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("A")
+	assert.Equal(t, 1, queuedRequests(1))
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Cat.ID).Returns(0)
+
+	// each request is made and its response continues the session, to its next request and then to its wait
+	assert.Equal(t, map[string]int{"make_service_request": 2, "handle_contact_event": 2}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("W")
+
+	// resumed, it makes its two remaining requests the same way, and ends as it would with them made inline
+	testsuite.ResumeSession(t, rt, oa, testdb.Cat, "hello")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("A")
+
+	assert.Equal(t, map[string]int{"make_service_request": 2, "handle_contact_event": 2}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("C")
+
+	assertdb.Query(t, rt.DB, `SELECT string_agg(text, '|' ORDER BY id) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Cat.ID).
+		Returns("574r7 808|h3110 8y3")
+
+	// requests from bulk work, like a flow start batch, are queued behind the org's other requests
+	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, flow.ID).WithContactIDs([]models.ContactID{testdb.Dan.ID})
+	require.NoError(t, models.InsertFlowStart(ctx, rt.DB, start))
+
+	batch := start.CreateBatch([]models.ContactID{testdb.Dan.ID}, 1)
+	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Throttled, testdb.Org1.ID, &tasks.StartFlowBatch{BatchTask: tasks.BatchTask{BatchOwnerUUID: start.UUID, TotalBatches: 1}, FlowStartBatch: batch}, false))
+	assert.Equal(t, map[string]int{"start_flow_batch": 1}, testsuite.FlushTasks(t, rt, "throttled"))
+
+	assert.Equal(t, 0, queuedRequests(1))
+	assert.Equal(t, 1, queuedRequests(0))
+
+	// as are the session's further requests, though their responses are handled on the realtime queue
+	assert.Equal(t, map[string]int{"make_service_request": 1}, testsuite.FlushTasks(t, rt, "requests"))
+	assert.Equal(t, map[string]int{"handle_contact_event": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+
+	assert.Equal(t, 0, queuedRequests(1))
+	assert.Equal(t, 1, queuedRequests(0))
+	testsuite.FlushTasks(t, rt)
+
+	// and bulk work that takes its org's queued requests to the limit pauses the org's bulk work
+	for i := range tasks.MaxQueuedRequests - 1 {
+		_, err := rt.Queues.Requests.Push(ctx, vc, "make_service_request", int(testdb.Org1.ID), fmt.Sprintf("request%d", i), false)
+		require.NoError(t, err)
+	}
+
+	start = models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, flow.ID).WithContactIDs([]models.ContactID{testdb.Dan.ID})
+	require.NoError(t, models.InsertFlowStart(ctx, rt.DB, start))
+
+	batch = start.CreateBatch([]models.ContactID{testdb.Dan.ID}, 1)
+	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Throttled, testdb.Org1.ID, &tasks.StartFlowBatch{BatchTask: tasks.BatchTask{BatchOwnerUUID: start.UUID, TotalBatches: 1}, FlowStartBatch: batch}, false))
+	assert.Equal(t, map[string]int{"start_flow_batch": 1}, testsuite.FlushTasks(t, rt, "throttled"))
+
+	paused, err := rt.Queues.Throttled.Paused(ctx, vc)
+	require.NoError(t, err)
+	assert.Equal(t, []int{int(testdb.Org1.ID)}, paused)
+
+	testsuite.ClearTasks(t, rt)
+	require.NoError(t, rt.Queues.Throttled.Resume(ctx, vc, int(testdb.Org1.ID)))
+}
+
+func TestAsyncServiceRequestsInBackgroundFlows(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	// the same flow as a background flow, which is never the contact's current session for a response to continue
+	definition, err := os.ReadFile("../runner/testdata/service_requests.json")
+	require.NoError(t, err)
+	definition = bytes.Replace(definition, []byte(`"type": "messaging"`), []byte(`"type": "messaging_background"`), 1)
+	definition = bytes.Replace(definition, []byte(`"wait": {"type": "msg"},`), nil, 1) // background flows can't wait
+	path := filepath.Join(t.TempDir(), "background.json")
+	require.NoError(t, os.WriteFile(path, definition, 0o644))
+
+	flow := testdb.ImportFlows(t, rt, testdb.Org1, path)[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	rt.Config.AsyncRequestTypes = []string{"model_generate"}
+
+	// so its requests are made inline
+	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession WHERE contact_uuid = $1 AND status = 'A'`, testdb.Ann.UUID).Returns(0)
+	assert.Empty(t, testsuite.CurrentTasks(t, rt, "requests"))
 }
