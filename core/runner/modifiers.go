@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/nyaruka/goflow/core"
@@ -12,7 +13,9 @@ import (
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
-// ModifyWithLock bulk modifies contacts by locking and loading them, applying modifiers and processing the resultant events.
+// ModifyWithLock bulk modifies contacts by locking and loading them, applying modifiers and processing the resultant
+// events. Returns the events of the contacts modified, and the contacts that couldn't be locked or whose changes didn't
+// commit.
 func ModifyWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, userID models.UserID, contactIDs []models.ContactID, mods map[models.ContactID][]flows.Modifier, includeTickets map[models.ContactID][]*models.Ticket, via models.Via) (map[*core.Contact][]events.Event, []models.ContactID, error) {
 	scenes, skipped, unlock, err := LockAndLoad(ctx, rt, oa, contactIDs, includeTickets, 10*time.Second)
 	if err != nil {
@@ -30,7 +33,7 @@ func ModifyWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		return nil, nil, fmt.Errorf("error committing scenes from modifiers: %w", err)
 	}
 
-	return eventsByContact(committed), skipped, nil
+	return eventsByContact(committed), append(skipped, uncommitted(scenes, committed)...), nil
 }
 
 // ModifyWithoutLock bulk modifies contacts without locking - used during contact creation and imports. Callers
@@ -57,6 +60,17 @@ func applyModifiers(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		}
 	}
 	return nil
+}
+
+// uncommitted returns the ids of the contacts of the given scenes which aren't in committed
+func uncommitted(scenes, committed []*Scene) []models.ContactID {
+	var ids []models.ContactID
+	for _, s := range scenes {
+		if !slices.Contains(committed, s) {
+			ids = append(ids, s.ContactID())
+		}
+	}
+	return ids
 }
 
 // eventsByContact gathers the events of the given scenes by their contacts

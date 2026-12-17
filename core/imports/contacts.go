@@ -93,6 +93,13 @@ func ImportBatch(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets,
 		return fmt.Errorf("error applying modifiers: %w", err)
 	}
 
+	// a contact missing from the results had its changes rolled back
+	for contact, imp := range importsByContact {
+		if _, ok := eventsByContact[contact]; !ok {
+			imp.errors = append(imp.errors, "error saving contact")
+		}
+	}
+
 	// extract errors from events so they can be reported against their records - e.g. invalid URNs which modifiers
 	// skip, or URNs already taken by other contacts
 	for contact, evts := range eventsByContact {

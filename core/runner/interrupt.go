@@ -14,7 +14,8 @@ import (
 
 // InterruptWithLock interrupts sessions for the given contacts. If sessions is provided then only those sessions will
 // be interrupted (if they are still the current waiting session for the contact). Otherwise the waiting session for
-// each contact is interrupted. Returns any generated events and any contacts we were unable to lock.
+// each contact is interrupted. Returns any generated events and any contacts we were unable to lock or whose
+// interruption didn't commit.
 func InterruptWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactIDs []models.ContactID, sessions map[models.ContactID]core.SessionUUID, status flows.SessionStatus) (map[*core.Contact][]events.Event, []models.ContactID, error) {
 	scenes, skipped, unlock, err := LockAndLoad(ctx, rt, oa, contactIDs, nil, 10*time.Second)
 	if err != nil {
@@ -32,7 +33,7 @@ func InterruptWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		return nil, nil, fmt.Errorf("error committing interruption scenes: %w", err)
 	}
 
-	return eventsByContact(committed), skipped, nil
+	return eventsByContact(committed), append(skipped, uncommitted(scenes, committed)...), nil
 }
 
 func InterruptWithoutLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mcs []*models.Contact, contacts []*core.Contact, sessions map[models.ContactID]core.SessionUUID, status flows.SessionStatus) (map[*core.Contact][]events.Event, error) {
