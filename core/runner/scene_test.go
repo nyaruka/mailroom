@@ -370,7 +370,8 @@ func TestBulkCommitPublishesNotifications(t *testing.T) {
 	scene.AttachPreCommitHook(hooks.InsertNotifications, models.NewTicketsOpenedNotification(oa.OrgID(), testdb.Admin.ID))
 	scene.AttachPreCommitHook(hooks.InsertNotifications, models.NewTicketsOpenedNotification(oa.OrgID(), testdb.Editor.ID))
 
-	require.NoError(t, runner.BulkCommit(ctx, rt, oa, []*runner.Scene{scene}))
+	_, err = runner.BulkCommit(ctx, rt, oa, []*runner.Scene{scene})
+	require.NoError(t, err)
 
 	// both notifications were persisted
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM notifications_notification WHERE notification_type = 'tickets:opened'`).Returns(2)
@@ -447,7 +448,8 @@ func TestBulkCommitPublishesTicketsChanged(t *testing.T) {
 	scenes, err := runner.CreateScenes(ctx, rt, oa, []models.ContactID{testdb.Bob.ID}, nil)
 	require.NoError(t, err)
 	require.NoError(t, scenes[0].ApplyModifier(ctx, rt, oa, modifiers.NewName("Robert"), testdb.Admin.ID, ""))
-	require.NoError(t, runner.BulkCommit(ctx, rt, oa, scenes))
+	_, err = runner.BulkCommit(ctx, rt, oa, scenes)
+	require.NoError(t, err)
 	assert.Empty(t, testsuite.CentrifugoHistory(t, rt, socket))
 
 	// opening tickets for two contacts in a single batch publishes a single tickets_changed
@@ -456,7 +458,8 @@ func TestBulkCommitPublishesTicketsChanged(t *testing.T) {
 	for _, scene := range scenes {
 		require.NoError(t, scene.ApplyModifier(ctx, rt, oa, modifiers.NewTicketOpen(topic, nil, ""), testdb.Admin.ID, ""))
 	}
-	require.NoError(t, runner.BulkCommit(ctx, rt, oa, scenes))
+	_, err = runner.BulkCommit(ctx, rt, oa, scenes)
+	require.NoError(t, err)
 
 	// naming both of the opened tickets
 	lastTicket := func(s *runner.Scene) core.TicketUUID {
