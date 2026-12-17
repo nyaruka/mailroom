@@ -34,12 +34,12 @@ func TestSyncAndroidChannel(t *testing.T) {
 	err = msgio.SyncAndroidChannel(ctx, rt, channel1)
 	assert.NoError(t, err)
 	err = msgio.SyncAndroidChannel(ctx, rt, channel2)
-	assert.EqualError(t, err, "error syncing channel: registration token is unregistered")
+	assert.ErrorIs(t, err, msgio.ErrFCMIDCleared)
 	assertdb.Query(t, rt.DB, `SELECT config->>'FCM_ID' FROM channels_channel WHERE id = $1`, testChannel2.ID).Returns("")
 	err = msgio.SyncAndroidChannel(ctx, rt, channel3)
 	assert.NoError(t, err)
 
-	// check that we try to sync the 2 channels with FCM IDs, even tho one fails
+	// check that we try to sync the 2 channels with FCM IDs, even tho one is unregistered
 	assert.Equal(t, 2, len(mockFCM.Messages))
 	assert.Equal(t, "FCMID2", mockFCM.Messages[0].Token)
 	assert.Equal(t, "FCMID3", mockFCM.Messages[1].Token)
