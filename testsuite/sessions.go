@@ -39,9 +39,9 @@ func StartSessions(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, cont
 		require.NoError(t, err)
 	}
 
-	err := runner.BulkCommit(context.Background(), rt, oa, scenes)
+	committed, err := runner.BulkCommit(context.Background(), rt, oa, scenes)
 	require.NoError(t, err)
-	return scenes
+	return committed
 }
 
 func ResumeSession(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, c *testdb.Contact, resume any) *runner.Scene {

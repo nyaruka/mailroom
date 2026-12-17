@@ -9,6 +9,8 @@ import (
 
 	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/jsonx"
+	"github.com/nyaruka/goflow/flows"
+	"github.com/nyaruka/goflow/flows/modifiers"
 	"github.com/nyaruka/goflow/flows/triggers"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
@@ -85,7 +87,9 @@ func TestBulkCommitRetry(t *testing.T) {
 	}
 	scenes[2].AttachPreCommitHook(&failingHook{}, nil)
 
-	require.NoError(t, runner.BulkCommit(ctx, rt, oa, scenes))
+	committed, err := runner.BulkCommit(ctx, rt, oa, scenes)
+	require.NoError(t, err)
+	assert.Equal(t, scenes[:2], committed)
 
 	// Ann's message is inserted with the URN created by its own attempt, not the rolled-back bulk attempt
 	assertdb.Query(t, rt.DB, `SELECT u.identity FROM msgs_msg m JOIN contacts_contacturn u ON m.contact_urn_id = u.id WHERE m.contact_id = $1 AND m.text = 'Ann Message'`, testdb.Ann.ID).Returns("tel:+12065550100")
@@ -102,4 +106,31 @@ func TestBulkCommitRetry(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, starts)
+}
+
+func TestModifyBulkCommitRetry(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	scenes := make([]*runner.Scene, 2)
+	mods := make(map[models.ContactID][]flows.Modifier, 2)
+	for i, c := range []*testdb.Contact{testdb.Ann, testdb.Bob} {
+		mc, contact, _ := c.Load(t, rt, oa)
+		scenes[i] = runner.NewScene(mc, contact)
+		mods[c.ID] = []flows.Modifier{modifiers.NewName("Renamed")}
+	}
+	scenes[1].AttachPreCommitHook(&failingHook{}, nil)
+
+	evts, err := runner.ModifyWithoutLock(ctx, rt, oa, testdb.Admin.ID, scenes, mods, models.ViaUI)
+	require.NoError(t, err)
+
+	// only Ann's change committed so only she's reported as modified
+	assert.Len(t, evts, 1)
+	assert.Contains(t, evts, scenes[0].Contact)
+	assert.NotContains(t, evts, scenes[1].Contact)
+
+	assertdb.Query(t, rt.DB, `SELECT name FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("Renamed")
+	assertdb.Query(t, rt.DB, `SELECT name FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns("Bob")
 }

@@ -396,7 +396,8 @@ func (s *Scene) AddNotifications(notifications ...*models.Notification) {
 
 // Commit commits this scene's events
 func (s *Scene) Commit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets) error {
-	return BulkCommit(ctx, rt, oa, []*Scene{s})
+	_, err := BulkCommit(ctx, rt, oa, []*Scene{s})
+	return err
 }
 
 // CreateScenes creates scenes for the given contact ids
@@ -480,10 +481,11 @@ func LockAndLoad(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets,
 	return allScenes, remaining, unlockAll, nil
 }
 
-// BulkCommit commits the passed in scenes in a single transaction. If that fails, it retries committing each scene one at a time.
-func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scenes []*Scene) error {
+// BulkCommit commits the passed in scenes in a single transaction. If that fails, it retries committing each scene one
+// at a time, skipping any that fail, and returns the scenes that committed, so callers report only on those.
+func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scenes []*Scene) ([]*Scene, error) {
 	if len(scenes) == 0 {
-		return nil // nothing to do
+		return nil, nil // nothing to do
 	}
 
 	txCTX, cancel := context.WithTimeout(ctx, commitTimeout*time.Duration(len(scenes)))
@@ -491,12 +493,12 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 
 	tx, err := rt.DB.BeginTxx(txCTX, nil)
 	if err != nil {
-		return fmt.Errorf("error starting transaction for bulk scene commit: %w", err)
+		return nil, fmt.Errorf("error starting transaction for bulk scene commit: %w", err)
 	}
 
 	if err := ExecutePreCommitHooks(ctx, rt, tx, oa, scenes); err != nil {
 		tx.Rollback()
-		return fmt.Errorf("error executing scene pre commit hooks: %w", err)
+		return nil, fmt.Errorf("error executing scene pre commit hooks: %w", err)
 	}
 
 	// the scenes that actually committed - all of them on the happy path, or just those whose individual retry
@@ -517,7 +519,7 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 
 			tx, err := rt.DB.BeginTxx(txCTX, nil)
 			if err != nil {
-				return fmt.Errorf("error starting transaction for retry: %w", err)
+				return committed, fmt.Errorf("error starting transaction for retry: %w", err)
 			}
 
 			// this attempt re-runs the pre-commit hooks, which re-record this scene's notifications, so clear the
@@ -542,7 +544,7 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 
 		// only an error if nothing committed, since callers retrying would otherwise redo the committed scenes
 		if len(committed) == 0 {
-			return fmt.Errorf("error committing scenes: %w", err)
+			return nil, fmt.Errorf("error committing scenes: %w", err)
 		}
 	}
 
@@ -558,7 +560,7 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 	for _, scene := range committed {
 		for _, evt := range scene.persistEvents {
 			if _, err := rt.Dynamo.History.Queue(evt); err != nil {
-				return fmt.Errorf("error queuing scene event to writer: %w", err)
+				return committed, fmt.Errorf("error queuing scene event to writer: %w", err)
 			}
 		}
 
@@ -596,8 +598,8 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 	// likewise only run post-commit hooks (sending messages, queuing tasks, search indexing) for scenes that committed
 	// - a rolled-back scene has no persisted rows for them to act on
 	if err := ExecutePostCommitHooks(ctx, rt, oa, committed); err != nil {
-		return fmt.Errorf("error processing post commit hooks: %w", err)
+		return committed, fmt.Errorf("error processing post commit hooks: %w", err)
 	}
 
-	return nil
+	return committed, nil
 }

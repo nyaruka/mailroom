@@ -186,7 +186,7 @@ func runTests(t *testing.T, rt *runtime.Runtime, truthFile string) {
 			}
 		}
 
-		err = runner.BulkCommit(ctx, rt, oa, scenes)
+		_, err = runner.BulkCommit(ctx, rt, oa, scenes)
 		require.NoError(t, err)
 
 		// clone test case and populate with actual values

@@ -52,11 +52,12 @@ func StartWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsset
 		}
 	}
 
-	if err := BulkCommit(ctx, rt, oa, scenes); err != nil {
+	committed, err := BulkCommit(ctx, rt, oa, scenes)
+	if err != nil {
 		return nil, nil, fmt.Errorf("error committing scenes: %w", err)
 	}
 
-	return scenes, skipped, nil
+	return committed, skipped, nil
 }
 
 func addSkipEvent(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scene *Scene, skipEvent EventBuilder) error {
@@ -84,7 +85,7 @@ func LogWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets,
 		}
 	}
 
-	if err := BulkCommit(ctx, rt, oa, scenes); err != nil {
+	if _, err := BulkCommit(ctx, rt, oa, scenes); err != nil {
 		return nil, fmt.Errorf("error committing scenes: %w", err)
 	}
 

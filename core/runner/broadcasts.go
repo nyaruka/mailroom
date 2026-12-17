@@ -61,9 +61,10 @@ func BroadcastWithLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		}
 	}
 
-	if err := BulkCommit(ctx, rt, oa, scenes); err != nil {
+	committed, err := BulkCommit(ctx, rt, oa, scenes)
+	if err != nil {
 		return nil, nil, fmt.Errorf("error committing broadcast scenes: %w", err)
 	}
 
-	return scenes, skipped, nil
+	return committed, skipped, nil
 }
