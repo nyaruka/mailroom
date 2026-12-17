@@ -35,11 +35,15 @@ func SyncAndroidChannel(ctx context.Context, rt *runtime.Runtime, channel *model
 	start := time.Now()
 
 	if err := rt.FCM.Send(ctx, sync); err != nil {
-		// a dead token will never work again, so stop nudging it until the relayer reports a new one
+		// a dead token will never work again, so stop nudging it until the relayer reports a new one - this is an
+		// expected end for a relayer (e.g. the app was uninstalled) rather than a failure
 		if errors.Is(err, fcm.ErrUnregistered) {
 			if cerr := models.ClearAndroidChannelFCMID(ctx, rt.DB, channel.ID(), fcmID); cerr != nil {
 				return errors.Join(fmt.Errorf("error syncing channel: %w", err), cerr)
 			}
+
+			slog.Info("cleared unregistered FCM id of android channel", "channel_uuid", channel.UUID())
+			return nil
 		}
 
 		return fmt.Errorf("error syncing channel: %w", err)
