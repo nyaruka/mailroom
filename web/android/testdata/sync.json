@@ -37,11 +37,11 @@
         "method": "POST",
         "path": "/mi/android/sync",
         "body": {
-            "channel_id": 30002
+            "channel_id": 30003
         },
         "status": 400,
         "response": {
-            "error": "no such android channel: 30002"
+            "error": "no such android channel: 30003"
         }
     },
     {
@@ -67,5 +67,24 @@
         "response": {
             "id": 30001
         }
+    },
+    {
+        "label": "channel with unregistered FCM id has it cleared",
+        "method": "POST",
+        "path": "/mi/android/sync",
+        "body": {
+            "channel_id": 30002
+        },
+        "status": 422,
+        "response": {
+            "error": "FCM registration id is unregistered and has been cleared",
+            "code": "fcm:unregistered"
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT count(*) FROM channels_channel WHERE id = 30002 AND config->>'FCM_ID' = ''",
+                "returns": 1
+            }
+        ]
     }
 ]

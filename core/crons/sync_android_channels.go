@@ -2,6 +2,7 @@ package crons
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -28,20 +29,21 @@ func (s *SyncAndroidChannelsCron) Run(ctx context.Context, rt *runtime.Runtime) 
 		return nil, fmt.Errorf("error loading old seen android channels: %w", err)
 	}
 
-	erroredCount := 0
-	syncedCount := 0
+	syncedCount, unregisteredCount, erroredCount := 0, 0, 0
 
 	for _, channel := range oldSeenAndroidChannels {
 		err := msgio.SyncAndroidChannel(ctx, rt, &channel)
-		if err != nil {
+		if errors.Is(err, msgio.ErrFCMIDCleared) {
+			slog.Info("android channel has unregistered FCM id", "channel_uuid", channel.UUID())
+			unregisteredCount++
+		} else if err != nil {
 			slog.Error("error syncing messages", "error", err, "channel_uuid", channel.UUID())
-			erroredCount += 1
+			erroredCount++
 		} else {
-			syncedCount += 1
+			syncedCount++
 		}
-
 	}
 
-	return map[string]any{"synced": syncedCount, "errored": erroredCount}, nil
+	return map[string]any{"synced": syncedCount, "unregistered": unregisteredCount, "errored": erroredCount}, nil
 
 }
