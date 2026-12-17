@@ -12,6 +12,10 @@ import (
 	"github.com/nyaruka/mailroom/v26/services/fcm"
 )
 
+// ErrFCMIDCleared is returned when a channel couldn't be nudged because FCM no longer recognizes its registration id,
+// which has now been cleared. It's the expected end of a relayer (e.g. the app was uninstalled) rather than a failure.
+var ErrFCMIDCleared = errors.New("FCM registration id is unregistered and has been cleared")
+
 // SyncAndroidChannel tries to trigger sync of the given Android channel via FCM
 func SyncAndroidChannel(ctx context.Context, rt *runtime.Runtime, channel *models.Channel) error {
 	if rt.FCM == nil {
@@ -35,15 +39,12 @@ func SyncAndroidChannel(ctx context.Context, rt *runtime.Runtime, channel *model
 	start := time.Now()
 
 	if err := rt.FCM.Send(ctx, sync); err != nil {
-		// a dead token will never work again, so stop nudging it until the relayer reports a new one - this is an
-		// expected end for a relayer (e.g. the app was uninstalled) rather than a failure
+		// a dead token will never work again, so stop nudging it until the relayer reports a new one
 		if errors.Is(err, fcm.ErrUnregistered) {
 			if cerr := models.ClearAndroidChannelFCMID(ctx, rt.DB, channel.ID(), fcmID); cerr != nil {
 				return errors.Join(fmt.Errorf("error syncing channel: %w", err), cerr)
 			}
-
-			slog.Info("cleared unregistered FCM id of android channel", "channel_uuid", channel.UUID())
-			return nil
+			return ErrFCMIDCleared
 		}
 
 		return fmt.Errorf("error syncing channel: %w", err)

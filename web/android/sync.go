@@ -2,6 +2,7 @@ package android
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -27,7 +28,9 @@ func handleSync(ctx context.Context, rt *runtime.Runtime, r *syncRequest) (any, 
 
 	// a channel that has never reported an FCM registration id (e.g. one that predates FCM) can't be nudged, and
 	// SyncAndroidChannel treats that as a no-op rather than an error
-	if err := msgio.SyncAndroidChannel(ctx, rt, channel); err != nil {
+	if err := msgio.SyncAndroidChannel(ctx, rt, channel); errors.Is(err, msgio.ErrFCMIDCleared) {
+		return &web.ErrorResponse{Error: err.Error(), Code: "fcm:unregistered"}, http.StatusUnprocessableEntity, nil
+	} else if err != nil {
 		return nil, 0, fmt.Errorf("error syncing android channel: %w", err)
 	}
 

@@ -27,6 +27,6 @@ func TestSyncAndroidChannels(t *testing.T) {
 	cron := &crons.SyncAndroidChannelsCron{}
 	res, err := cron.Run(ctx, rt)
 	assert.NoError(t, err)
-	assert.Equal(t, map[string]any{"synced": 3, "errored": 0}, res) // unregistered token is cleared, not an error
+	assert.Equal(t, map[string]any{"synced": 2, "unregistered": 1, "errored": 0}, res)
 
 }

@@ -2,6 +2,7 @@ package msgio
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -113,7 +114,9 @@ func tryToQueueForOrg(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAs
 	if len(androidMsgs) > 0 {
 		for ch, chMsgs := range androidMsgs {
 			err := SyncAndroidChannel(ctx, rt, ch)
-			if err != nil {
+			if errors.Is(err, ErrFCMIDCleared) {
+				slog.Info("android channel has unregistered FCM id", "channel_uuid", ch.UUID())
+			} else if err != nil {
 				slog.Error("error syncing messages", "error", err, "channel_uuid", ch.UUID())
 			}
 
