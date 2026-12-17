@@ -212,6 +212,15 @@ func TestUpdateAndroidChannel(t *testing.T) {
 	assert.NoError(t, err)
 	assertdb.Query(t, rt.DB, `SELECT uuid::text FROM channels_channel WHERE id = $1`, testdb.AndroidChannel.ID).Returns(string(newUUID))
 
+	// clearing an FCM id the relayer has since replaced is a noop
+	err = models.ClearAndroidChannelFCMID(ctx, rt.DB, testdb.AndroidChannel.ID, "FCM123")
+	assert.NoError(t, err)
+	assertdb.Query(t, rt.DB, `SELECT config->>'FCM_ID' FROM channels_channel WHERE id = $1`, testdb.AndroidChannel.ID).Returns("FCM456")
+
+	err = models.ClearAndroidChannelFCMID(ctx, rt.DB, testdb.AndroidChannel.ID, "FCM456")
+	assert.NoError(t, err)
+	assertdb.Query(t, rt.DB, `SELECT config->>'FCM_ID' FROM channels_channel WHERE id = $1`, testdb.AndroidChannel.ID).Returns("")
+
 	err = models.UpdateAndroidChannelDevice(ctx, rt.DB, testdb.AndroidChannel.ID, "Pixel", "13")
 	assert.NoError(t, err)
 	assertdb.Query(t, rt.DB, `SELECT device, os FROM channels_channel WHERE id = $1`, testdb.AndroidChannel.ID).
