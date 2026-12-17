@@ -19,7 +19,7 @@ require (
 	github.com/gorilla/schema v1.4.1
 	github.com/lib/pq v1.12.3
 	github.com/nyaruka/ezconf v0.9.0
-	github.com/nyaruka/gocommon v1.102.1
+	github.com/nyaruka/gocommon v1.102.2
 	github.com/nyaruka/goflow v0.309.1
 	github.com/nyaruka/null/v3 v3.1.0
 	github.com/nyaruka/vkutil v0.31.0
@@ -75,7 +75,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/naoina/go-stringutil v0.1.0 // indirect
 	github.com/naoina/toml v0.1.1 // indirect
-	github.com/nyaruka/phonenumbers/v2 v2.1.1 // indirect
+	github.com/nyaruka/phonenumbers/v2 v2.1.2 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/tidwall/gjson v1.21.3 // indirect
