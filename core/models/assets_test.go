@@ -102,6 +102,18 @@ func TestCloneForSimulation(t *testing.T) {
 	// original assets doesn't have the test channels
 	testChannel1 = oa.SessionAssets().Channels().Get("d7be3965-4c76-4abd-af78-ebc0b84ab621")
 	assert.Nil(t, testChannel1)
+
+	// a second clone with different test channels doesn't clobber those of the first
+	clone2, err := oa.CloneForSimulation(ctx, rt, []assets.Channel{
+		static.NewChannel("5f0f6aa1-8b3a-4cb4-9c5b-2a1c5d4ee8a1", "Test Channel 3", "3456789012", []string{"tel"}, nil),
+	})
+	require.NoError(t, err)
+
+	cloneChannels, _ := clone.Channels()
+	clone2Channels, _ := clone2.Channels()
+	assert.Equal(t, "Test Channel 1", cloneChannels[len(cloneChannels)-2].Name())
+	assert.Equal(t, "Test Channel 2", cloneChannels[len(cloneChannels)-1].Name())
+	assert.Equal(t, "Test Channel 3", clone2Channels[len(clone2Channels)-1].Name())
 }
 
 func TestContactCount(t *testing.T) {

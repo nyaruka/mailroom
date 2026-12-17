@@ -1214,8 +1214,15 @@ func CreateMsgOut(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, c *co
 	if expressionsContext != nil {
 		ev := goflow.Engine(rt).Evaluator()
 
-		content.Text, _, _ = ev.Template(ctx, oa.Env(), expressionsContext, content.Text, nil)
+		// content slices may be shared with a broadcast's translations which are evaluated again for other contacts
+		content = &core.MsgContent{
+			Text:         content.Text,
+			Attachments:  slices.Clone(content.Attachments),
+			QuickReplies: slices.Clone(content.QuickReplies),
+		}
 		templateVariables = slices.Clone(templateVariables)
+
+		content.Text, _, _ = ev.Template(ctx, oa.Env(), expressionsContext, content.Text, nil)
 
 		for i := range content.Attachments {
 			evaluated, _, _ := ev.Template(ctx, oa.Env(), expressionsContext, string(content.Attachments[i]), nil)

@@ -32,7 +32,7 @@ func TestBroadcasts(t *testing.T) {
 		[]urns.URN{"tel:+593979012345"},
 		"age > 33",
 		models.NoExclusions,
-		models.NilUserID,
+		testdb.Admin.ID,
 	)
 	bcast.TemplateID = testdb.GoodbyeTemplate.ID
 	bcast.TemplateVariables = []string{"@contact.name"}
@@ -41,9 +41,14 @@ func TestBroadcasts(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEqual(t, models.NilBroadcastID, bcast.ID)
 
-	assertdb.Query(t, rt.DB, `SELECT base_language, translations->'eng'->>'text' AS text, template_id, template_variables[1] as var1, query FROM msgs_broadcast WHERE id = $1`, bcast.ID).Columns(map[string]any{
-		"base_language": "eng", "text": "Hi there", "query": "age > 33", "template_id": int64(testdb.GoodbyeTemplate.ID), "var1": "@contact.name",
+	assertdb.Query(t, rt.DB, `SELECT base_language, translations->'eng'->>'text' AS text, template_id, template_variables[1] as var1, query, created_by_id FROM msgs_broadcast WHERE id = $1`, bcast.ID).Columns(map[string]any{
+		"base_language": "eng", "text": "Hi there", "query": "age > 33", "template_id": int64(testdb.GoodbyeTemplate.ID), "var1": "@contact.name", "created_by_id": int64(testdb.Admin.ID),
 	})
+
+	// broadcasts without a creator are stored with NULL
+	bcast2 := models.NewBroadcast(testdb.Org1.ID, core.BroadcastTranslations{"eng": {Text: "Hi"}}, "eng", true, nil, []models.ContactID{testdb.Ann.ID}, nil, "", models.NoExclusions, models.NilUserID)
+	require.NoError(t, models.InsertBroadcast(ctx, rt.DB, bcast2))
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_broadcast WHERE id = $1 AND created_by_id IS NULL`, bcast2.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_broadcast_groups WHERE broadcast_id = $1`, bcast.ID).Returns(1)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_broadcast_contacts WHERE broadcast_id = $1`, bcast.ID).Returns(3)
 
@@ -322,4 +327,39 @@ func TestBroadcastSend(t *testing.T) {
 
 		assert.JSONEq(t, string(tc.expected), string(jsonx.MustMarshal(evt)), "%d: msg json mismatch", i)
 	}
+}
+
+func TestBroadcastSendEvaluatesPerContact(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshNone)
+	require.NoError(t, err)
+
+	bcast := &models.Broadcast{
+		UUID:  core.NewBroadcastUUID(),
+		OrgID: testdb.Org1.ID,
+		Translations: core.BroadcastTranslations{"eng": {
+			Text:         "Hi @contact.first_name",
+			Attachments:  []utils.Attachment{"image/jpeg:http://example.com/@(contact.first_name).jpg"},
+			QuickReplies: []core.QuickReply{{Text: "I am @contact.first_name"}},
+		}},
+		BaseLanguage: "eng",
+		Expressions:  true,
+	}
+
+	for _, c := range []*testdb.Contact{testdb.Ann, testdb.Bob} {
+		_, contact, _ := c.Load(t, rt, oa)
+
+		evt, err := bcast.Send(ctx, rt, oa, contact)
+		require.NoError(t, err)
+
+		name := contact.Name()
+		assert.Equal(t, "Hi "+name, evt.Msg.Text())
+		assert.Equal(t, []utils.Attachment{utils.Attachment("image/jpeg:http://example.com/" + name + ".jpg")}, evt.Msg.Attachments())
+		assert.Equal(t, []core.QuickReply{{Text: "I am " + name}}, evt.Msg.QuickReplies())
+	}
+
+	// broadcast itself is unchanged
+	assert.Equal(t, "image/jpeg:http://example.com/@(contact.first_name).jpg", string(bcast.Translations["eng"].Attachments[0]))
+	assert.Equal(t, "I am @contact.first_name", bcast.Translations["eng"].QuickReplies[0].Text)
 }

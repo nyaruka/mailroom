@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -505,7 +506,8 @@ func (a *OrgAssets) CloneForSimulation(ctx context.Context, rt *runtime.Runtime,
 		return nil, err
 	}
 
-	clone.channels = append(clone.channels, testChannels...)
+	// a new slice, as appending could write into spare capacity of the slice shared with the original
+	clone.channels = slices.Concat(clone.channels, testChannels)
 
 	// rebuild our session assets with our new items
 	clone.sessionAssets, err = engine.NewSessionAssets(a.Env(), clone, goflow.MigrationConfig(rt.Config))
