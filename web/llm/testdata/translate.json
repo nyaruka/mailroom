@@ -43,7 +43,7 @@
                 ]
             }
         },
-        "status": 500,
+        "status": 400,
         "response": {
             "error": "no such LLM with ID 6789"
         }
@@ -63,7 +63,7 @@
                 ]
             }
         },
-        "status": 500,
+        "status": 400,
         "response": {
             "error": "LLM with ID 30000 does not support translation"
         }

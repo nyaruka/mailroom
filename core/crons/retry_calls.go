@@ -39,11 +39,13 @@ func (c *RetryCallsCron) Run(ctx context.Context, rt *runtime.Runtime) (map[stri
 
 	// schedules requests for each call
 	for _, call := range calls {
-		log = log.With("call", call.UUID())
+		log := log.With("call", call.UUID())
 
 		// if the channel for this call is throttled, move on
 		if throttledChannels[call.ChannelID()] {
-			call.SetThrottled(ctx, rt.DB)
+			if err := call.SetThrottled(ctx, rt.DB); err != nil {
+				log.Error("error marking call as throttled", "error", err)
+			}
 			log.Info("skipping call, throttled", "channel_id", call.ChannelID())
 			continue
 		}
@@ -90,7 +92,9 @@ func (c *RetryCallsCron) Run(ctx context.Context, rt *runtime.Runtime) (map[stri
 		}
 
 		// queued status on a call we just tried means it is throttled, mark our channel as such
-		throttledChannels[call.ChannelID()] = true
+		if call.Status() == models.CallStatusQueued {
+			throttledChannels[call.ChannelID()] = true
+		}
 	}
 
 	// log any error writing our channel logs, but continue

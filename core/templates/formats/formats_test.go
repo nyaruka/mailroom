@@ -105,6 +105,10 @@ func TestParseStatus(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, templates.StatusInAppeal, s)
 
+	s, ok = formats.ParseStatus("received")
+	assert.True(t, ok)
+	assert.Equal(t, templates.StatusPending, s)
+
 	_, ok = formats.ParseStatus("PENDING_DELETION")
 	assert.False(t, ok)
 }

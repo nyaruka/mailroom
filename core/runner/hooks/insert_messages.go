@@ -24,8 +24,9 @@ func (h *insertMessages) Execute(ctx context.Context, rt *runtime.Runtime, tx *s
 		for _, m := range args {
 			msg, urn := m.(MsgAndURN).Msg, m.(MsgAndURN).URN
 
-			// if a URN was added during the flow sprint, message won't have an URN ID which we need to insert it
-			if msg.ContactURNID() == models.NilURNID && urn != urns.NilURN {
+			// resolved on every attempt rather than only when the message has no URN ID, since a failed bulk commit is
+			// retried per scene and an ID from the rolled-back attempt would no longer exist
+			if urn != urns.NilURN {
 				cu, err := models.CreateOrClaimURN(ctx, tx, oa, scene.ContactID(), urn)
 				if err != nil {
 					return fmt.Errorf("error creating new URN %s for message: %w", urn, err)
@@ -44,6 +45,8 @@ func (h *insertMessages) Execute(ctx context.Context, rt *runtime.Runtime, tx *s
 	return nil
 }
 
+// MsgAndURN is the item for the InsertMessages hook. URN is set if it was added during the sprint and so needs to be
+// created or claimed before the message can be inserted.
 type MsgAndURN struct {
 	Msg *models.Msg
 	URN urns.URN

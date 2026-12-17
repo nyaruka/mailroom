@@ -476,7 +476,9 @@ func HandleStatus(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 
 		// if this is an incoming call don't retry it so just fail permanently
 		if call.Direction() == models.DirectionIn {
-			call.SetFailed(ctx, rt.DB)
+			if err := call.SetFailed(ctx, rt.DB); err != nil {
+				return fmt.Errorf("error updating call status: %w", err)
+			}
 			return svc.WriteEmptyResponse(w, "no flow start found, status updated: F")
 		}
 
@@ -493,14 +495,18 @@ func HandleStatus(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 
 		flow := fa.(*models.Flow)
 
-		call.SetErrored(ctx, rt.DB, dates.Now(), flow.IVRRetryWait(), errorReason)
+		if err := call.SetErrored(ctx, rt.DB, dates.Now(), flow.IVRRetryWait(), errorReason); err != nil {
+			return fmt.Errorf("error updating call status: %w", err)
+		}
 
 		if call.Status() == models.CallStatusErrored {
 			return svc.WriteEmptyResponse(w, fmt.Sprintf("status updated: %s, next_attempt: %s", call.Status(), call.NextAttempt()))
 		}
 
 	} else if status == models.CallStatusFailed {
-		call.SetFailed(ctx, rt.DB)
+		if err := call.SetFailed(ctx, rt.DB); err != nil {
+			return fmt.Errorf("error updating call status: %w", err)
+		}
 	} else {
 		if duration > 0 {
 			prevDuration, err := call.UpdateStatusAndDuration(ctx, rt.DB, status, duration, time.Now())

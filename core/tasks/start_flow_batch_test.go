@@ -171,3 +171,29 @@ func TestStartFlowBatchTaskSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("F")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession`).Returns(0)
 }
+
+func TestStartFlowBatchTaskFailure(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	// params which can't be read as an object so the batch fails
+	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeManual, testdb.SingleMessage.ID).
+		WithContactIDs([]models.ContactID{testdb.Ann.ID})
+	start.Params = []byte(`[1, 2]`)
+	require.NoError(t, models.InsertFlowStart(ctx, rt.DB, start))
+
+	task := &tasks.StartFlowBatch{
+		BatchTask:      tasks.BatchTask{BatchOwnerUUID: start.UUID, TotalBatches: 1},
+		FlowStartBatch: start.CreateBatch([]models.ContactID{testdb.Ann.ID}, 1),
+	}
+	assert.Error(t, task.Perform(ctx, rt, oa, testTaskID))
+
+	// the start is failed rather than left started forever, and the batch completing doesn't mark it completed
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("F")
+
+	// and failed is final
+	require.NoError(t, start.SetCompleted(ctx, rt.DB))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("F")
+}

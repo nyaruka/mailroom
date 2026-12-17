@@ -22,7 +22,9 @@ func SyncAndroidChannel(ctx context.Context, rt *runtime.Runtime, channel *model
 		return errors.New("instance has no FCM configuration")
 	}
 
-	assert(channel.IsAndroid(), "can't sync a non-android channel")
+	if !channel.IsAndroid() {
+		return fmt.Errorf("can't sync non-android channel %d", channel.ID())
+	}
 
 	// no FCM ID for this channel, noop, we can't trigger a sync
 	fcmID := channel.Config().GetString(models.ChannelConfigFCMID, "")

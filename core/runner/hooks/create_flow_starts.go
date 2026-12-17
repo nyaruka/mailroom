@@ -10,17 +10,17 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/runner"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
-	"github.com/vinovest/sqlx"
 )
 
-// CreateFlowStarts is our hook to fire our scene starts
-var CreateFlowStarts runner.PreCommitHook = &createFlowStarts{}
+// CreateFlowStarts is our hook to fire our scene starts. It's post-commit so starts are only queued for sprints that
+// actually committed, and only once when a failed bulk commit is retried per scene.
+var CreateFlowStarts runner.PostCommitHook = &createFlowStarts{}
 
 type createFlowStarts struct{}
 
 func (h *createFlowStarts) Order() int { return 10 }
 
-func (h *createFlowStarts) Execute(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, oa *models.OrgAssets, scenes map[*runner.Scene][]any) error {
+func (h *createFlowStarts) Execute(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, scenes map[*runner.Scene][]any) error {
 	for _, args := range scenes {
 		for _, e := range args {
 			event := e.(*events.SessionTriggered)
@@ -42,7 +42,7 @@ func (h *createFlowStarts) Execute(ctx context.Context, rt *runtime.Runtime, tx 
 			}
 
 			// load our contacts by uuid
-			contactIDs, err := models.GetContactIDsFromReferences(ctx, tx, oa.OrgID(), event.Contacts)
+			contactIDs, err := models.GetContactIDsFromReferences(ctx, rt.DB, oa.OrgID(), event.Contacts)
 			if err != nil {
 				return fmt.Errorf("error loading contacts by reference: %w", err)
 			}

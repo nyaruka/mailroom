@@ -1,11 +1,14 @@
 package vonage
 
 import (
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/buger/jsonparser"
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/urns"
@@ -181,4 +184,46 @@ func TestRedactValues(t *testing.T) {
 
 	assert.NotNil(t, svc)
 	assert.Equal(t, []string{"-----BEGIN PRIVATE KEY-----\nMIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBAKNwapOQ6rQJHetP\nHRlJBIh1OsOsUBiXb3rXXE3xpWAxAha0MH+UPRblOko+5T2JqIb+xKf9Vi3oTM3t\nKvffaOPtzKXZauscjq6NGzA3LgeiMy6q19pvkUUOlGYK6+Xfl+B7Xw6+hBMkQuGE\nnUS8nkpR5mK4ne7djIyfHFfMu4ptAgMBAAECgYA+s0PPtMq1osG9oi4xoxeAGikf\nJB3eMUptP+2DYW7mRibc+ueYKhB9lhcUoKhlQUhL8bUUFVZYakP8xD21thmQqnC4\nf63asad0ycteJMLb3r+z26LHuCyOdPg1pyLk3oQ32lVQHBCYathRMcVznxOG16VK\nI8BFfstJTaJu0lK/wQJBANYFGusBiZsJQ3utrQMVPpKmloO2++4q1v6ZR4puDQHx\nTjLjAIgrkYfwTJBLBRZxec0E7TmuVQ9uJ+wMu/+7zaUCQQDDf2xMnQqYknJoKGq+\noAnyC66UqWC5xAnQS32mlnJ632JXA0pf9pb1SXAYExB1p9Dfqd3VAwQDwBsDDgP6\nHD8pAkEA0lscNQZC2TaGtKZk2hXkdcH1SKru/g3vWTkRHxfCAznJUaza1fx0wzdG\nGcES1Bdez0tbW4llI5By/skZc2eE3QJAFl6fOskBbGHde3Oce0F+wdZ6XIJhEgCP\niukIcKZoZQzoiMJUoVRrA5gqnmaYDI5uRRl/y57zt6YksR3KcLUIuQJAd242M/WF\n6YAZat3q/wEeETeQq1wrooew+8lHl05/Nt0cCpV48RGEhJ83pzBm3mnwHf8lTBJH\nx6XroMXsmbnsEw==\n-----END PRIVATE KEY-----"}, svc.RedactValues(ch))
+}
+
+func TestPreprocessStatusDialResumeSignature(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	oa := testdb.Org1.Load(t, rt)
+	ch := oa.ChannelByUUID(testdb.VonageChannel.UUID)
+
+	client, mocks := testsuite.MockedHTTP(map[string][]*httpx.MockResponse{
+		"https://api.nexmo.com/v1/calls/call1": {httpx.NewMockResponse(204, nil, nil)},
+	})
+
+	svc, err := NewServiceFromChannel(client, ch)
+	require.NoError(t, err)
+	s := svc.(*service)
+
+	resumeURL := "https://localhost:8190/mr/ivr/c/" + string(testdb.VonageChannel.UUID) + "/handle?action=resume&call=1&wait_type=dial"
+
+	// pick a duration which gives a signature containing a '+', which would decode as a space if left unescaped
+	duration := 0
+	for ; !strings.Contains(s.calculateSignature(resumeURL+"&dial_status=answered&dial_duration="+fmt.Sprint(duration)), "+"); duration++ {
+	}
+
+	_, err = vc.Do("SET", "dial_leg1", "call1:"+resumeURL)
+	require.NoError(t, err)
+	_, err = vc.Do("SET", "dial_status_call1", "answered")
+	require.NoError(t, err)
+
+	r, _ := http.NewRequest(http.MethodPost, "https://localhost:8190/mr/ivr/c/x/status", strings.NewReader(fmt.Sprintf(`{"uuid": "leg1", "status": "completed", "duration": "%d"}`, duration)))
+	_, err = svc.PreprocessStatus(ctx, rt, r)
+	require.NoError(t, err)
+
+	require.Len(t, mocks.Requests(), 1)
+	body, _ := io.ReadAll(mocks.Requests()[0].Body)
+	transferURL, err := jsonparser.GetString(body, "destination", "url", "[0]")
+	require.NoError(t, err)
+
+	// vonage will request the transfer URL, which must pass our own signature validation
+	resumeReq, _ := http.NewRequest(http.MethodPost, transferURL, nil)
+	assert.NoError(t, svc.ValidateRequestSignature(resumeReq))
 }

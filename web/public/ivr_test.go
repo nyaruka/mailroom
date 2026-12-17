@@ -374,3 +374,23 @@ func TestIVRIncomingSuspended(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM ivr_call`).Returns(0)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM flows_flowsession`).Returns(0)
 }
+
+func TestIVRCallbackForOtherChannel(t *testing.T) {
+	_, rt := testsuite.Runtime(t)
+	startServer(t, rt)
+
+	twiml.IgnoreSignatures = true
+	defer func() { twiml.IgnoreSignatures = false }()
+
+	// a call on another of the workspace's Twilio channels
+	other := testdb.InsertChannel(t, rt, testdb.Org1, "T", "Twilio 2", "+12065551213", []string{"tel"}, "CA", map[string]any{"account_sid": "sid", "auth_token": "sesame"})
+	call := testdb.InsertCall(t, rt, testdb.Org1, other, testdb.Ann)
+
+	url := fmt.Sprintf("http://localhost:%d/mr/ivr/c/%s/handle?action=status&call=%s", rt.Config.InternetPort, testdb.TwilioChannel.UUID, call.UUID)
+	resp, err := http.Post(url, "application/x-www-form-urlencoded", strings.NewReader("CallSid=ext1&CallStatus=completed&CallDuration=10"))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, 500, resp.StatusCode)
+	assertdb.Query(t, rt.DB, `SELECT status FROM ivr_call WHERE id = $1`, call.ID).Returns("I")
+}

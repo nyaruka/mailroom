@@ -112,8 +112,9 @@ func NewSchedule(oa *OrgAssets, start time.Time, repeatPeriod RepeatPeriod, repe
 		}
 
 		// if the given start time is in the past, calculate next fire in the future
-		if start.Before(dates.Now()) {
-			next, err := s.GetNextFire(start)
+		// from now rather than start, as a repeating start far enough in the past would give a next fire also in the past
+		if now := dates.Now(); start.Before(now) {
+			next, err := s.GetNextFire(now)
 			if err != nil {
 				return nil, err
 			}
@@ -305,6 +306,10 @@ SELECT ROW_TO_JSON(s) FROM (
                 TRUE AS expressions,
                 b.template_id,
                 b.template_variables,
+                b.urns,
+                b.query,
+                b.exclusions,
+                b.created_by_id,
                 (SELECT ARRAY_AGG(bc.contact_id) FROM (SELECT contact_id FROM msgs_broadcast_contacts WHERE broadcast_id = b.id) bc) AS contact_ids,
                 (SELECT ARRAY_AGG(bg.contactgroup_id) FROM (SELECT contactgroup_id FROM msgs_broadcast_groups WHERE broadcast_id = b.id) bg) AS group_ids
             FROM

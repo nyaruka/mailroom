@@ -80,3 +80,33 @@ func TestRetryCalls(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT COUNT(*) FROM ivr_call WHERE contact_id = $1 AND status = $2 AND external_id = $3`,
 		testdb.Ann.ID, models.CallStatusFailed, "call1").Returns(1)
 }
+
+func TestRetryCallsUnthrottled(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	ivr.RegisterService(models.ChannelType("ZZ"), testsuite.NewIVRServiceFactory)
+
+	// no max concurrent calls so the channel can never be throttled
+	rt.DB.MustExec(`UPDATE channels_channel SET channel_type = 'ZZ', config = '{}' WHERE id = $1`, testdb.TwilioChannel.ID)
+
+	start := models.NewFlowStart(testdb.Org1.ID, models.StartTypeTrigger, testdb.IVRFlow.ID).
+		WithContactIDs([]models.ContactID{testdb.Ann.ID, testdb.Bob.ID})
+	require.NoError(t, models.InsertFlowStart(ctx, rt.DB, start))
+	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Batch, testdb.Org1.ID, &tasks.StartFlow{FlowStart: start}, false))
+
+	testsuite.IVRService.CallError = nil
+	testsuite.IVRService.CallID = ivr.CallID("call1")
+
+	testsuite.FlushTasks(t, rt)
+
+	assertdb.Query(t, rt.DB, `SELECT COUNT(*) FROM ivr_call WHERE status = 'W'`).Returns(2)
+
+	rt.DB.MustExec(`UPDATE ivr_call SET status = 'E', next_attempt = NOW()`)
+
+	res, err := (&crons.RetryCallsCron{}).Run(ctx, rt)
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]any{"retried": 2}, res)
+
+	// both calls retried rather than the second being treated as throttled
+	assertdb.Query(t, rt.DB, `SELECT COUNT(*) FROM ivr_call WHERE status = 'W'`).Returns(2)
+}

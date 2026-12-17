@@ -167,12 +167,12 @@ func (b *Broadcast) SetQueued(ctx context.Context, db DBorTx, contactCount int) 
 	return nil
 }
 
-// SetStarted sets the status of this broadcast to STARTED, if it's not already set to INTERRUPTED
+// SetStarted sets the status of this broadcast to STARTED, if it's not already INTERRUPTED or FAILED
 func (b *Broadcast) SetStarted(ctx context.Context, db DBorTx) error {
 	return b.setStatus(ctx, db, BroadcastStatusStarted)
 }
 
-// SetCompleted sets the status of this broadcast to COMPLETED, if it's not already set to INTERRUPTED
+// SetCompleted sets the status of this broadcast to COMPLETED, if it's not already INTERRUPTED or FAILED
 func (b *Broadcast) SetCompleted(ctx context.Context, db DBorTx) error {
 	return b.setStatus(ctx, db, BroadcastStatusCompleted)
 }
@@ -183,11 +183,12 @@ func (b *Broadcast) SetFailed(ctx context.Context, db DBorTx) error {
 }
 
 func (b *Broadcast) setStatus(ctx context.Context, db DBorTx, status BroadcastStatus) error {
-	if b.Status != BroadcastStatusInterrupted {
+	// interrupted and failed are final, so a later batch completing can't hide that an earlier one failed
+	if b.Status != BroadcastStatusInterrupted && b.Status != BroadcastStatusFailed {
 		b.Status = status
 	}
 	if b.ID != NilBroadcastID {
-		_, err := db.ExecContext(ctx, "UPDATE msgs_broadcast SET status = $2, modified_on = NOW() WHERE id = $1 AND status != 'I'", b.ID, status)
+		_, err := db.ExecContext(ctx, "UPDATE msgs_broadcast SET status = $2, modified_on = NOW() WHERE id = $1 AND status NOT IN ('I', 'F')", b.ID, status)
 		if err != nil {
 			return fmt.Errorf("error updating broadcast #%d with status=%s: %w", b.ID, status, err)
 		}
@@ -280,8 +281,8 @@ type broadcastGroup struct {
 
 const sqlInsertBroadcast = `
 INSERT INTO
-	msgs_broadcast( uuid,  org_id,  parent_id, created_on, modified_on,  status,  translations,  base_language,  template_id,  template_variables,  urns,  query,  exclusions,  schedule_id)
-			VALUES(:uuid, :org_id, :parent_id, NOW()     , NOW(),       :status, :translations, :base_language, :template_id, :template_variables, :urns, :query, :exclusions, :schedule_id)
+	msgs_broadcast( uuid,  org_id,  parent_id, created_on, modified_on,  status,  translations,  base_language,  template_id,  template_variables,  urns,  query,  exclusions,  created_by_id,  schedule_id)
+			VALUES(:uuid, :org_id, :parent_id, NOW()     , NOW(),       :status, :translations, :base_language, :template_id, :template_variables, :urns, :query, :exclusions, :created_by_id, :schedule_id)
 RETURNING id`
 
 const sqlInsertBroadcastContacts = `INSERT INTO msgs_broadcast_contacts(broadcast_id, contact_id) VALUES(:broadcast_id, :contact_id)`

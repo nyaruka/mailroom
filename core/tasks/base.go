@@ -92,6 +92,12 @@ func (b *BatchTask) RecordComplete(ctx context.Context, rt *runtime.Runtime, tas
 	return b.TotalBatches > 0 && completed >= b.TotalBatches
 }
 
+// completionCtx returns a context for the bookkeeping a batch task does after its work, which has to happen even if
+// that work failed by running out the task's own context - otherwise its set would never be seen to complete.
+func completionCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+}
+
 // Task is the common interface for all task types
 type Task interface {
 	Type() string

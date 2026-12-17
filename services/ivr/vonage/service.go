@@ -239,7 +239,7 @@ func (s *service) PreprocessStatus(ctx context.Context, rt *runtime.Runtime, r *
 
 		resumeURL += "&dial_status=" + status
 		resumeURL += "&dial_duration=" + duration
-		resumeURL += "&sig=" + s.calculateSignature(resumeURL)
+		resumeURL += "&sig=" + url.QueryEscape(s.calculateSignature(resumeURL))
 
 		nxBody := map[string]any{
 			"action": "transfer",

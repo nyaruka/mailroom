@@ -243,6 +243,11 @@ func handleCallback(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		return nil, fmt.Errorf("unable to load call with UUID %s: %w", request.CallUUID, err)
 	}
 
+	// the request is only authenticated as coming from this channel's provider, so can only act on its own calls
+	if call.ChannelID() != ch.ID() {
+		return nil, fmt.Errorf("call with UUID %s doesn't belong to channel %s", request.CallUUID, ch.UUID())
+	}
+
 	// status updates don't lock the contact, so that a resume holding the lock can't delay our response
 	if request.Action == ivr.ActionStatus {
 		if err := ivr.HandleStatus(ctx, rt, oa, svc, call, r, w); err != nil {

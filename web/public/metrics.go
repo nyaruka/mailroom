@@ -2,6 +2,7 @@ package public
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"net/http"
 	"strings"
@@ -219,7 +220,9 @@ func handleMetrics(ctx context.Context, rt *runtime.Runtime, r *http.Request, ra
 		return fmt.Errorf("error loading org assets: %w", err)
 	}
 
-	if oa.Org().PrometheusToken() != token {
+	// an org without a token hasn't enabled metrics, and mustn't be readable with an empty password
+	expected := oa.Org().PrometheusToken()
+	if expected == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(token)) != 1 {
 		rawW.WriteHeader(http.StatusUnauthorized)
 		rawW.Write([]byte(`{"error": "invalid authentication"}`))
 		return nil

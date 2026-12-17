@@ -69,7 +69,7 @@ func addInterruptEvents(ctx context.Context, rt *runtime.Runtime, oa *models.Org
 		waitingSession := s.DBContact.CurrentSessionUUID()
 
 		// if we have a waiting session and it matches the specified session (or no session specified), add it
-		if waitingSession != "" && (sessions == nil || sessions[s.DBContact.ID()] == waitingSession || sessions[s.DBContact.ID()] == "") {
+		if waitingSession != "" && !s.interrupted && (sessions == nil || sessions[s.DBContact.ID()] == waitingSession || sessions[s.DBContact.ID()] == "") {
 			sessionUUIDs = append(sessionUUIDs, waitingSession)
 			byScene[s] = waitingSession
 		}
@@ -85,6 +85,8 @@ func addInterruptEvents(ctx context.Context, rt *runtime.Runtime, oa *models.Org
 
 	for _, s := range scenes {
 		if sessionUUID := byScene[s]; sessionUUID != "" {
+			s.interrupted = true
+
 			if err := s.AddEvent(ctx, rt, oa, newContactInterruptedEvent(status), models.NilUserID, ""); err != nil {
 				return fmt.Errorf("error adding contact interrupted event: %w", err)
 			}

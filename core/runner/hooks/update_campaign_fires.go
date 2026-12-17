@@ -49,7 +49,7 @@ func (h *updateCampaignFires) Execute(ctx context.Context, rt *runtime.Runtime, 
 				}
 				fieldChanges[field.ID()] = true
 
-			case *events.MsgReceived:
+			case *events.ContactLastSeenChanged:
 				field := oa.FieldByKey(models.LastSeenOnKey)
 				fieldChanges[field.ID()] = true
 			}

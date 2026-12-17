@@ -47,7 +47,7 @@ func (t *ScheduleCampaignPoint) Perform(ctx context.Context, rt *runtime.Runtime
 	if lock == "" {
 		return fmt.Errorf("timeout waiting for lock to schedule campaign point %d", t.PointID)
 	}
-	defer locker.Release(ctx, rt.VK, lock)
+	defer locker.Release(context.WithoutCancel(ctx), rt.VK, lock)
 
 	err = models.ScheduleCampaignPoint(ctx, rt, oa, t.PointID)
 	if err != nil {

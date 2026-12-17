@@ -63,6 +63,8 @@ func TestSend(t *testing.T) {
 			httpx.NewMockResponse(200, nil, []byte(`{"name": "projects/my-project/messages/0:123"}`)),
 			httpx.NewMockResponse(404, nil, []byte(`{"error": {"code": 404, "message": "Requested entity was not found.", "status": "NOT_FOUND", "details": [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "UNREGISTERED"}]}}`)),
 			httpx.NewMockResponse(400, nil, []byte(`{"error": {"code": 400, "message": "The registration token is not a valid FCM registration token", "status": "INVALID_ARGUMENT", "details": [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "INVALID_ARGUMENT"}]}}`)),
+			httpx.NewMockResponse(400, nil, []byte(`{"error": {"code": 400, "message": "The registration token is not a valid FCM registration token", "status": "INVALID_ARGUMENT", "details": [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "INVALID_ARGUMENT"}, {"@type": "type.googleapis.com/google.rpc.BadRequest", "fieldViolations": [{"field": "message.token", "description": "The registration token is not a valid FCM registration token"}]}]}}`)),
+			httpx.NewMockResponse(403, nil, []byte(`{"error": {"code": 403, "message": "SenderId mismatch", "status": "PERMISSION_DENIED", "details": [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "SENDER_ID_MISMATCH"}]}}`)),
 			httpx.NewMockResponse(502, nil, []byte(`Bad Gateway`)),
 			httpx.NewMockResponse(502, nil, []byte(strings.Repeat("x", 1000))),
 			httpx.NewMockResponse(503, nil, []byte(`{"error": {"code": 503, "message": "The service is currently unavailable.", "status": "UNAVAILABLE"}}`)),
@@ -104,8 +106,15 @@ func TestSend(t *testing.T) {
 	assert.ErrorIs(t, err, fcm.ErrUnregistered)
 	assert.Len(t, mocks.Requests(), 3)
 
+	// an invalid argument is only taken to mean the token is dead if the token is the field named as invalid
 	err = svc.Send(ctx, msg)
 	assert.EqualError(t, err, "error calling FCM: INVALID_ARGUMENT: The registration token is not a valid FCM registration token")
+	err = svc.Send(ctx, msg)
+	assert.ErrorIs(t, err, fcm.ErrUnregistered)
+
+	// a token from another sender will never work for us either
+	err = svc.Send(ctx, msg)
+	assert.ErrorIs(t, err, fcm.ErrUnregistered)
 
 	err = svc.Send(ctx, msg)
 	assert.EqualError(t, err, "error calling FCM, got status 502: Bad Gateway")
@@ -118,8 +127,8 @@ func TestSend(t *testing.T) {
 	err = svc.Send(ctx, msg)
 	assert.NoError(t, err)
 	reqs = mocks.Requests()
-	require.Len(t, reqs, 8)
-	body, err = io.ReadAll(reqs[7].Body)
+	require.Len(t, reqs, 10)
+	body, err = io.ReadAll(reqs[9].Body)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"token":"FCMID1"`)
 

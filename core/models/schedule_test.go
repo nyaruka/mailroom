@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/nyaruka/gocommon/dates"
+	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/i18n"
 	"github.com/nyaruka/gocommon/jsonx"
+	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
@@ -83,6 +85,17 @@ func TestNewSchedule(t *testing.T) {
 	assert.Equal(t, 15, *sched.RepeatMinuteOfHour)
 	assert.Equal(t, 20, *sched.RepeatDayOfMonth)
 	assert.Equal(t, time.Date(2024, 7, 20, 7, 15, 0, 0, oa.Env().Timezone()), *sched.NextFire)
+
+	// create daily schedule with start days in the past
+	sched, err = models.NewSchedule(oa, time.Date(2024, 6, 17, 14, 15, 55, 0, time.UTC), models.RepeatPeriodDaily, "")
+	assert.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 6, 21, 7, 15, 0, 0, oa.Env().Timezone()), *sched.NextFire)
+
+	// create monthly schedule with start months in the past
+	sched, err = models.NewSchedule(oa, time.Date(2024, 3, 5, 14, 15, 55, 0, time.UTC), models.RepeatPeriodMonthly, "")
+	assert.NoError(t, err)
+	assert.Equal(t, 5, *sched.RepeatDayOfMonth)
+	assert.Equal(t, time.Date(2024, 7, 5, 6, 15, 0, 0, oa.Env().Timezone()), *sched.NextFire)
 }
 
 func TestGetExpired(t *testing.T) {
@@ -94,6 +107,7 @@ func TestGetExpired(t *testing.T) {
 	testdb.InsertBroadcast(t, rt, testdb.Org1, "0199877e-0ed2-790b-b474-35099cea401c", "eng", map[i18n.Language]string{"eng": "Test message", "fra": "Un Message"}, s1,
 		[]*testdb.Contact{testdb.Ann, testdb.Cat}, []*testdb.Group{testdb.DoctorsGroup},
 	)
+	rt.DB.MustExec(`UPDATE msgs_broadcast SET query = 'age > 20', urns = '{"tel:+593979012345"}', exclusions = '{"non_active": true, "not_seen_since_days": 30}' WHERE schedule_id = $1`, s1)
 
 	// add another and tie a trigger to it
 	s2 := testdb.InsertSchedule(t, rt, testdb.Org1, models.RepeatPeriodNever, time.Now().Add(-48*time.Hour))
@@ -133,6 +147,17 @@ func TestGetExpired(t *testing.T) {
 	assert.Equal(t, testdb.Org1.ID, bcast.OrgID)
 	assert.Equal(t, []models.ContactID{testdb.Ann.ID, testdb.Cat.ID}, bcast.ContactIDs)
 	assert.Equal(t, []models.GroupID{testdb.DoctorsGroup.ID}, bcast.GroupIDs)
+	assert.Equal(t, []urns.URN{"tel:+593979012345"}, bcast.URNs)
+	assert.Equal(t, "age > 20", bcast.Query)
+	assert.Equal(t, models.Exclusions{NonActive: true, NotSeenSinceDays: 30}, bcast.Exclusions)
+	assert.Equal(t, models.UserID(1), bcast.CreatedByID)
+
+	// and survive into the child broadcast that firing creates
+	child, err := models.InsertChildBroadcast(ctx, rt.DB, bcast)
+	require.NoError(t, err)
+	assertdb.Query(t, rt.DB, `SELECT query, urns[1] AS urn, exclusions->>'not_seen_since_days' AS days, created_by_id FROM msgs_broadcast WHERE id = $1`, child.ID).Columns(map[string]any{
+		"query": "age > 20", "urn": "tel:+593979012345", "days": "30", "created_by_id": int64(1),
+	})
 
 	// schedules of suspended workspaces aren't returned
 	testdb.Org1.SetStatus(t, rt, models.OrgStatusSuspended)

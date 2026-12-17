@@ -49,6 +49,11 @@ func MarshaledResponse(handler MarshaledHandler) Handler {
 	return func(ctx context.Context, rt *runtime.Runtime, r *http.Request, w http.ResponseWriter) error {
 		value, status, err := handler(ctx, rt, r)
 		if err != nil {
+			// a handler returning an error with a client error status is rejecting the request, not failing
+			if status >= 400 && status < 500 {
+				resp, _ := ErrorToResponse(err)
+				return WriteMarshalled(w, status, resp)
+			}
 			return err
 		}
 

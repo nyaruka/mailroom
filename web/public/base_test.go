@@ -71,6 +71,13 @@ func TestMetrics(t *testing.T) {
 			Response: `{"error": "invalid authentication"}`,
 		},
 		{
+			Label:    "empty password for org without a token",
+			URL:      fmt.Sprintf("http://localhost:%d/mr/org/%s/metrics", rt.Config.InternetPort, testdb.Org2.UUID),
+			Username: "metrics",
+			Password: "",
+			Response: `{"error": "invalid authentication"}`,
+		},
+		{
 			Label:    "valid auth",
 			URL:      fmt.Sprintf("http://localhost:%d/mr/org/%s/metrics", rt.Config.InternetPort, testdb.Org1.UUID),
 			Username: "metrics",

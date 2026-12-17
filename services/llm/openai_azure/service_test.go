@@ -80,6 +80,7 @@ func TestClassify(t *testing.T) {
 			mkResp("Hotels", `{"content":[{"token":"Hot","logprob":-0.1,"bytes":null,"top_logprobs":[]},{"token":"els","logprob":-0.05,"bytes":null,"top_logprobs":[]}],"refusal":null}`, "stop"),
 			mkResp("<CANT>", `null`, "stop"),
 			mkResp("", `null`, "length"),
+			httpx.NewMockResponse(200, map[string]string{"Content-type": "application/json"}, []byte(`{"id":"chatcmpl-1","object":"chat.completion","created":1741476542,"model":"gpt-4","choices":[],"usage":{"prompt_tokens":34,"completion_tokens":0,"total_tokens":34}}`)),
 		},
 	})
 
@@ -114,5 +115,10 @@ func TestClassify(t *testing.T) {
 	if assert.ErrorAs(t, err, &serr) {
 		assert.Equal(t, ai.ErrorUnknown, serr.Code)
 	}
+	assert.Nil(t, cls)
+
+	// no choices at all
+	cls, err = svc.Classify(ctx, "I need a room", []*core.ClassifierOption{{Name: "Flights"}, {Name: "Hotels"}})
+	assert.EqualError(t, err, "response has no choices")
 	assert.Nil(t, cls)
 }

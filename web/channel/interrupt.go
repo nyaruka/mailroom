@@ -2,6 +2,8 @@ package channel
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -30,6 +32,14 @@ type interruptRequest struct {
 }
 
 func handleInterrupt(ctx context.Context, rt *runtime.Runtime, r *interruptRequest) (any, int, error) {
+	// loaded from the database rather than assets because it's likely already been released
+	channel, err := models.GetChannelByID(ctx, rt.DB.DB, r.ChannelID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && channel.OrgID() != r.OrgID) {
+		return nil, http.StatusBadRequest, fmt.Errorf("no such channel: %d", r.ChannelID)
+	} else if err != nil {
+		return nil, 0, fmt.Errorf("error loading channel: %w", err)
+	}
+
 	task := &tasks.InterruptChannel{ChannelID: r.ChannelID, Reason: r.Reason}
 	if err := tasks.Queue(ctx, rt, rt.Queues.Batch, r.OrgID, task, true); err != nil {
 		return nil, 0, fmt.Errorf("error queuing interrupt channel task: %w", err)

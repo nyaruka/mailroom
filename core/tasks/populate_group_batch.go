@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -43,29 +44,33 @@ func (t *PopulateGroupBatch) WithAssets() models.Refresh {
 
 // Perform re-evaluates group membership for a batch of contacts
 func (t *PopulateGroupBatch) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
+	var batchErr error
 	skipped, err := runner.ReevaluateGroupsWithLock(ctx, rt, oa, t.ContactIDs)
 	if err != nil {
-		return fmt.Errorf("error populating group membership: %w", err)
-	}
-
-	if len(skipped) > 0 {
+		batchErr = fmt.Errorf("error populating group membership: %w", err)
+	} else if len(skipped) > 0 {
 		slog.Warn("failed to acquire locks for contacts during group population", "group_id", t.GroupID, "skipped", len(skipped))
 	}
 
+	// failed batches aren't retried so they still count towards the population completing, else the group would be
+	// left evaluating and locked
+	cctx, cancel := completionCtx(ctx)
+	defer cancel()
+
 	// mark this batch as complete and check if the overall population is now finished
-	if t.RecordComplete(ctx, rt, taskID) {
-		if err := models.UpdateGroupStatus(ctx, rt.DB, t.GroupID, models.GroupStatusReady); err != nil {
-			return fmt.Errorf("error updating query group status: %w", err)
+	if t.RecordComplete(cctx, rt, taskID) {
+		if err := models.UpdateGroupStatus(cctx, rt.DB, t.GroupID, models.GroupStatusReady); err != nil {
+			return errors.Join(batchErr, fmt.Errorf("error updating query group status: %w", err))
 		}
 
 		// release the distributed lock now that all batches are complete
 		locker := locks.NewLocker(fmt.Sprintf(populateGroupLockKey, t.GroupID), time.Minute)
-		if err := locker.Release(ctx, rt.VK, t.LockValue); err != nil {
-			return fmt.Errorf("error releasing populate group lock: %w", err)
+		if err := locker.Release(cctx, rt.VK, t.LockValue); err != nil {
+			return errors.Join(batchErr, fmt.Errorf("error releasing populate group lock: %w", err))
 		}
 
 		slog.Info("completed populating query group", "group_id", t.GroupID)
 	}
 
-	return nil
+	return batchErr
 }

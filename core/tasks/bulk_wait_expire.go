@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -45,12 +46,14 @@ func (t *BulkWaitExpire) WithAssets() models.Refresh {
 
 // Perform creates the actual task
 func (t *BulkWaitExpire) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
+	// keep going after a failure as these items' fires have already been claimed and won't be retried
+	var errs []error
 	for _, e := range t.Expirations {
 		err := QueueContact(ctx, rt, oa.OrgID(), e.ContactID, &ctasks.WaitExpired{SessionUUID: e.SessionUUID, SprintUUID: e.SprintUUID})
 		if err != nil {
-			return fmt.Errorf("error queuing handle task for wait expiration on session %s: %w", e.SessionUUID, err)
+			errs = append(errs, fmt.Errorf("error queuing handle task for wait expiration on session %s: %w", e.SessionUUID, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/nyaruka/goflow/core/hints"
 	"github.com/nyaruka/goflow/envs"
 	"github.com/nyaruka/mailroom/v26/core/ivr"
+	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/services/ivr/bandwidth"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
@@ -161,4 +163,63 @@ func TestRedactValues(t *testing.T) {
 	svc, _ := ivr.GetService(http.DefaultClient, ch)
 
 	assert.Equal(t, []string{"dXNlcjpwYXNz", "pass"}, svc.RedactValues(ch))
+}
+
+func TestRequestParsing(t *testing.T) {
+	_, rt := testsuite.Runtime(t)
+
+	bwChannel := testdb.InsertChannel(t, rt, testdb.Org1, "BW", "Bandwidth", "123", []string{"tel"}, "CASR",
+		map[string]any{"username": "user", "password": "pass", "voice_application_id": "app-id", "account_id": "acc-id"})
+
+	oa := testdb.Org1.Load(t, rt)
+	ch := oa.ChannelByUUID(bwChannel.UUID)
+
+	svc, err := bandwidth.NewServiceFromChannel(http.DefaultClient, ch)
+	require.NoError(t, err)
+
+	newRequest := func(query, body string) *http.Request {
+		r, _ := http.NewRequest(http.MethodPost, "https://localhost/mr/ivr/c/1/handle?"+query, strings.NewReader(body))
+		r.ParseForm()
+		return r
+	}
+
+	// the contact is the caller of an incoming call...
+	urn, err := svc.URNForRequest(newRequest("", `{"eventType": "initiate", "direction": "inbound", "from": "+12065551212", "to": "+12065550000"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, urns.URN("tel:+12065551212"), urn)
+
+	// ...and the callee of an outgoing one
+	urn, err = svc.URNForRequest(newRequest("", `{"eventType": "answer", "direction": "outbound", "from": "+12065550000", "to": "+12065551313"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, urns.URN("tel:+12065551313"), urn)
+
+	// recordComplete callbacks have no status field
+	resume, err := svc.ResumeForRequest(newRequest("wait_type=record", `{"eventType": "recordComplete", "mediaUrl": "https://voice.bandwidth.com/recordings/foo.wav"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.InputResume{Attachment: "audio:https://voice.bandwidth.com/recordings/foo.wav"}, resume)
+
+	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:01:30Z", "startTime": "2026-01-01T10:00:00Z", "answerTime": "2026-01-01T10:00:10Z", "cause": "hangup"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.DialResume{Status: core.DialStatusAnswered, Duration: 80}, resume)
+
+	// a hangup before the transfer was answered
+	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:00:20Z", "startTime": "2026-01-01T10:00:00Z", "cause": "hangup"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.DialResume{Status: core.DialStatusNoAnswer, Duration: 0}, resume)
+
+	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:01:00Z", "startTime": "2026-01-01T10:00:00Z", "cause": "busy"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.DialResume{Status: core.DialStatusBusy, Duration: 0}, resume)
+
+	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:01:00Z", "startTime": "2026-01-01T10:00:00Z", "cause": "timeout"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.DialResume{Status: core.DialStatusNoAnswer, Duration: 0}, resume)
+
+	// a machine detection result that's missing is ignored rather than panicking
+	status, _, _ := svc.StatusForRequest(newRequest("", `{"eventType": "machineDetectionComplete"}`))
+	assert.Equal(t, models.CallStatusInProgress, status)
+
+	status, reason, _ := svc.StatusForRequest(newRequest("", `{"eventType": "machineDetectionComplete", "machineDetectionResult": {"value": "answering-machine"}}`))
+	assert.Equal(t, models.CallStatusErrored, status)
+	assert.Equal(t, models.CallErrorMachine, reason)
 }

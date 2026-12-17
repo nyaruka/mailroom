@@ -39,6 +39,10 @@ func TestSyncAndroidChannel(t *testing.T) {
 	err = msgio.SyncAndroidChannel(ctx, rt, channel3)
 	assert.NoError(t, err)
 
+	// a non-android channel is an error rather than a panic, and isn't sent anything
+	err = msgio.SyncAndroidChannel(ctx, rt, oa.ChannelByID(testdb.TwilioChannel.ID))
+	assert.EqualError(t, err, "can't sync non-android channel 10000")
+
 	// check that we try to sync the 2 channels with FCM IDs, even tho one is unregistered
 	assert.Equal(t, 2, len(mockFCM.Messages))
 	assert.Equal(t, "FCMID2", mockFCM.Messages[0].Token)

@@ -70,12 +70,18 @@ func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 			if err == nil && resp.StatusCode == 200 {
 				break
 			}
-			time.Sleep(time.Second)
 
 			if resp != nil {
 				slog.Info("retrying download of attachment", "retry", retry, "status", resp.StatusCode, "url", resume.Attachment.URL())
+				resp.Body.Close()
 			} else {
 				slog.Info("retrying download of attachment", "error", err, "retry", retry, "url", resume.Attachment.URL())
+			}
+
+			select {
+			case <-ctx.Done():
+				return nil, nil, fmt.Errorf("error downloading attachment, ending call: %w", ctx.Err()), nil
+			case <-time.After(time.Second):
 			}
 		}
 
@@ -83,9 +89,11 @@ func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 			return nil, nil, fmt.Errorf("error downloading attachment, ending call: %w", err), nil
 		}
 
-		if resp == nil {
+		// the last attempt's body was an error page (already closed) rather than the recording
+		if resp == nil || resp.StatusCode != 200 {
 			return nil, nil, fmt.Errorf("unable to download attachment, ending call"), nil
 		}
+		defer resp.Body.Close()
 
 		// filename is based on our org id and msg UUID
 		filename := string(msgUUID) + path.Ext(resume.Attachment.URL())

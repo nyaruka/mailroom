@@ -2,6 +2,7 @@ package clocks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -47,17 +48,17 @@ func TryToLock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, i
 	return values, skipped, nil
 }
 
-// Unlock unlocks the given contacts using the given lock values
+// Unlock unlocks the given contacts using the given lock values. It tries to release every lock even if some fail.
 func Unlock(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, locks map[models.ContactID]string) error {
+	var errs []error
 	for contactID, lock := range locks {
 		locker := getContactLocker(oa.OrgID(), contactID)
 
-		err := locker.Release(ctx, rt.VK, lock)
-		if err != nil {
-			return err
+		if err := locker.Release(ctx, rt.VK, lock); err != nil {
+			errs = append(errs, fmt.Errorf("error releasing lock for contact %d: %w", contactID, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func IsLocked(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, contactID models.ContactID) (bool, error) {
