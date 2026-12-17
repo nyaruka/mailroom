@@ -37,8 +37,8 @@ func SyncAndroidChannel(ctx context.Context, rt *runtime.Runtime, channel *model
 	if err := rt.FCM.Send(ctx, sync); err != nil {
 		// a dead token will never work again, so stop nudging it until the relayer reports a new one
 		if errors.Is(err, fcm.ErrUnregistered) {
-			if err := models.ClearAndroidChannelFCMID(ctx, rt.DB, channel.ID(), fcmID); err != nil {
-				return err
+			if cerr := models.ClearAndroidChannelFCMID(ctx, rt.DB, channel.ID(), fcmID); cerr != nil {
+				return errors.Join(fmt.Errorf("error syncing channel: %w", err), cerr)
 			}
 		}
 

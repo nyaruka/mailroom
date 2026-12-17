@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
+	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/jsonx"
+	"github.com/nyaruka/gocommon/stringsx"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -18,6 +21,12 @@ import (
 const scope = "https://www.googleapis.com/auth/firebase.messaging"
 
 const sendURL = "https://fcm.googleapis.com/v1/projects/%s/messages:send"
+
+// error responses are small JSON documents, so anything bigger is something else, e.g. a proxy's HTML error page
+const (
+	maxResponseBytes = 32 * 1024
+	maxErrorBody     = 256
+)
 
 // ErrUnregistered is returned when a registration token is no longer valid, e.g. because the app was uninstalled,
 // so it should be forgotten rather than retried.
@@ -46,6 +55,30 @@ type errorResponse struct {
 	} `json:"error"`
 }
 
+// NewRetries creates a retry config for sends with the given backoffs
+func NewRetries(backoffs ...time.Duration) *httpx.RetryConfig {
+	return &httpx.RetryConfig{Backoffs: backoffs, Jitter: 0.25, ShouldRetry: ShouldRetry}
+}
+
+// ShouldRetry retries a send on a network error or a transient error status. Sends aren't idempotent requests so
+// httpx.DefaultShouldRetry wouldn't retry them, but a repeated nudge is harmless. Any other error, e.g. UNREGISTERED,
+// will fail the same way again.
+func ShouldRetry(request *http.Request, response *http.Response, withDelay time.Duration) bool {
+	if response == nil {
+		return true
+	}
+
+	switch response.StatusCode {
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable:
+		// don't hold up the caller for longer than we planned to wait
+		if retryAfter := response.Header.Get("Retry-After"); retryAfter != "" {
+			return httpx.ParseRetryAfter(retryAfter) <= withDelay
+		}
+		return true
+	}
+	return false
+}
+
 // Service sends messages as the Firebase project of a service account
 type Service struct {
 	httpClient *http.Client
@@ -53,8 +86,8 @@ type Service struct {
 }
 
 // NewService creates a new service from service account credentials JSON. The given client makes both the token and
-// send requests.
-func NewService(httpClient *http.Client, credentialsJSON []byte) (*Service, error) {
+// send requests, and only sends are retried.
+func NewService(httpClient *http.Client, retries *httpx.RetryConfig, credentialsJSON []byte) (*Service, error) {
 	creds := &struct {
 		ProjectID string `json:"project_id"`
 	}{}
@@ -78,7 +111,7 @@ func NewService(httpClient *http.Client, credentialsJSON []byte) (*Service, erro
 	tokenCtx := context.WithValue(context.Background(), oauth2.HTTPClient, httpClient)
 
 	authClient := &http.Client{
-		Transport: &oauth2.Transport{Source: cfg.TokenSource(tokenCtx), Base: httpClient.Transport},
+		Transport: &oauth2.Transport{Source: cfg.TokenSource(tokenCtx), Base: httpx.WithRetries(httpClient.Transport, retries)},
 		Timeout:   httpClient.Timeout,
 	}
 
@@ -98,7 +131,7 @@ func (s *Service) Send(ctx context.Context, msg *Message) error {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
 		return fmt.Errorf("error reading FCM response: %w", err)
 	}
@@ -108,7 +141,8 @@ func (s *Service) Send(ctx context.Context, msg *Message) error {
 
 	er := &errorResponse{}
 	if err := json.Unmarshal(body, er); err != nil || er.Error.Status == "" {
-		return fmt.Errorf("error calling FCM, got status %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("error calling FCM, got status %d: %s",
+			resp.StatusCode, stringsx.TruncateEllipsis(string(body), maxErrorBody))
 	}
 	for _, d := range er.Error.Details {
 		if d.ErrorCode == "UNREGISTERED" {

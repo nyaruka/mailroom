@@ -108,7 +108,7 @@ func startService(rt *runtime.Runtime) (*service, error) {
 	// create the services which are only enabled in some deployments - a failure to create one leaves it nil, which
 	// is how callers know the feature is unavailable, so it must not be assigned to on the error path
 	if c.AndroidCredentials != "" {
-		fcmClient, err := fcm.NewService(rt.HTTP.Services, []byte(c.AndroidCredentials))
+		fcmClient, err := fcm.NewService(rt.HTTP.Services, fcm.NewRetries(500*time.Millisecond, time.Second, 2*time.Second), []byte(c.AndroidCredentials))
 		if err != nil {
 			log.Error("unable to create FCM client", "error", err)
 		} else {
