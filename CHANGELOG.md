@@ -1,3 +1,9 @@
+## v26.3.205 (2026-12-17)
+ * Send Android relayer syncs with a direct FCM v1 client and forget unregistered tokens
+ * Retry transient FCM send failures and bound the size of logged error bodies
+ * Keep the FCM error when clearing a token fails
+ * Stop reading the handle_contact_event task type
+
 ## v26.3.204 (2026-12-16)
  * Queue the contact queue task as process_contact_queue
  * Pull CI images through mirror.gcr.io
