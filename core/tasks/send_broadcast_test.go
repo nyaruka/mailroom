@@ -2,6 +2,7 @@ package tasks_test
 
 import (
 	"bytes"
+	"context"
 	"testing"
 	"time"
 
@@ -411,4 +412,30 @@ func TestSendBroadcastTaskNonPersistentLimit(t *testing.T) {
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'flow'`).Returns(2)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'flow query'`).Returns(2)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE text = 'persisted'`).Returns(3)
+}
+
+func TestSendBroadcastBatchFailure(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
+	require.NoError(t, err)
+
+	bcast := models.NewBroadcast(testdb.Org1.ID, core.BroadcastTranslations{"eng": {Text: "hi"}}, "eng", false, nil, []models.ContactID{testdb.Ann.ID}, nil, "", models.NoExclusions, testdb.Admin.ID)
+	ownerUUID := uuids.UUID(bcast.UUID)
+
+	tasks.RecordQueued(ctx, rt, ownerUUID, &tasks.BatchInfo{Type: tasks.TypeSendBroadcastBatch, OrgID: testdb.Org1.ID, Total: 1})
+
+	task := &tasks.SendBroadcastBatch{
+		BatchTask:      tasks.BatchTask{BatchOwnerUUID: ownerUUID, TotalBatches: 1},
+		BroadcastBatch: bcast.CreateBatch([]models.ContactID{testdb.Ann.ID}, nil),
+	}
+
+	// batch fails by running out its context but is still recorded as complete
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	assert.Error(t, task.Perform(cancelled, rt, oa, testTaskID))
+
+	inFlight, err := tasks.GetBatchTasks(ctx, rt.VK, 10)
+	require.NoError(t, err)
+	assert.Len(t, inFlight, 0)
 }

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -78,29 +79,36 @@ func (t *StartFlowBatch) Perform(ctx context.Context, rt *runtime.Runtime, oa *m
 		return err
 	}
 
+	var batchErr error
+
 	// if we're the first batch of the set to start, mark the start itself as started
 	if t.RecordStarted(ctx, rt) {
 		if err := start.SetStarted(ctx, rt.DB); err != nil {
-			return fmt.Errorf("error marking start as started: %w", err)
+			batchErr = fmt.Errorf("error marking start as started: %w", err)
+		} else {
+			publishStartProgress(ctx, rt, oa, start, t.TotalContacts)
 		}
-		publishStartProgress(ctx, rt, oa, start, t.TotalContacts)
 	}
 
-	if err := t.start(ctx, rt, oa, start); err != nil {
-		return err
+	if batchErr == nil {
+		batchErr = t.start(ctx, rt, oa, start)
 	}
+
+	// failed batches aren't retried so they still count towards the start completing
+	cctx, cancel := completionCtx(ctx)
+	defer cancel()
 
 	// mark start as done if this was the last batch to complete
-	if t.RecordComplete(ctx, rt, taskID) {
-		if err := start.SetCompleted(ctx, rt.DB); err != nil {
-			return fmt.Errorf("error marking start as complete: %w", err)
+	if t.RecordComplete(cctx, rt, taskID) {
+		if err := start.SetCompleted(cctx, rt.DB); err != nil {
+			return errors.Join(batchErr, fmt.Errorf("error marking start as complete: %w", err))
 		}
 	}
 
 	// either way this batch moved the start along
-	publishStartProgress(ctx, rt, oa, start, t.TotalContacts)
+	publishStartProgress(cctx, rt, oa, start, t.TotalContacts)
 
-	return nil
+	return batchErr
 }
 
 // visibleStartTypes are the types of start that users see and so may follow the progress of

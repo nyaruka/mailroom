@@ -63,7 +63,7 @@ func (t *PopulateGroup) Perform(ctx context.Context, rt *runtime.Runtime, oa *mo
 	releaseLock := true
 	defer func() {
 		if releaseLock {
-			locker.Release(ctx, rt.VK, lock)
+			locker.Release(context.WithoutCancel(ctx), rt.VK, lock)
 		}
 	}()
 

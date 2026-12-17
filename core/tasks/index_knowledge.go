@@ -65,7 +65,7 @@ func (t *IndexKnowledge) Perform(ctx context.Context, rt *runtime.Runtime, oa *m
 	if lock == "" {
 		return nil
 	}
-	defer locker.Release(ctx, rt.VK, lock)
+	defer locker.Release(context.WithoutCancel(ctx), rt.VK, lock)
 
 	k, err := models.GetKnowledgeSource(ctx, rt.DB, oa.OrgID(), t.SourceUUID)
 	if err != nil {

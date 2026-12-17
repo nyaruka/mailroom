@@ -44,8 +44,9 @@ func (t *EventReceived) Perform(ctx context.Context, rt *runtime.Runtime, oa *mo
 		return fmt.Errorf("error handling channel event %s: %w", t.EventUUID, err)
 	}
 
-	if err := models.MarkChannelEventHandled(ctx, rt.DB, t.EventUUID); err != nil {
-		return err
+	// the event's effects are already committed, so returning an error here would see it retried and handled twice
+	if err := models.MarkChannelEventHandled(context.WithoutCancel(ctx), rt.DB, t.EventUUID); err != nil {
+		slog.Error("error marking channel event as handled", "error", err, "event", t.EventUUID)
 	}
 
 	if t.NewContact || t.ContactCreated {

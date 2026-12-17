@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -43,12 +44,14 @@ func (t *BulkTicketInactive) WithAssets() models.Refresh {
 
 // Perform creates the actual task
 func (t *BulkTicketInactive) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, taskID TaskID) error {
+	// keep going after a failure as these items' fires have already been claimed and won't be retried
+	var errs []error
 	for _, r := range t.Tickets {
 		err := QueueContact(ctx, rt, oa.OrgID(), r.ContactID, &ctasks.TicketInactive{TicketUUID: r.TicketUUID})
 		if err != nil {
-			return fmt.Errorf("error queuing handle task for inactive ticket %s: %w", r.TicketUUID, err)
+			errs = append(errs, fmt.Errorf("error queuing handle task for inactive ticket %s: %w", r.TicketUUID, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }

@@ -59,6 +59,7 @@ func (c *FireSchedulesCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 		}
 
 		var task tasks.Task
+		var setChildFailed func(context.Context, models.DBorTx) error
 
 		// if it is a broadcast
 		if s.Broadcast != nil {
@@ -74,6 +75,7 @@ func (c *FireSchedulesCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 
 			// add our task to send this broadcast
 			task = &tasks.SendBroadcast{Broadcast: bcast}
+			setChildFailed = bcast.SetFailed
 			broadcasts++
 
 		} else if s.Trigger != nil {
@@ -90,6 +92,7 @@ func (c *FireSchedulesCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 
 			// add our flow start task
 			task = &tasks.StartFlow{FlowStart: start}
+			setChildFailed = start.SetFailed
 			triggers++
 		} else {
 			log.Error("schedule found with no associated active broadcast or trigger")
@@ -122,11 +125,15 @@ func (c *FireSchedulesCron) Run(ctx context.Context, rt *runtime.Runtime) (map[s
 			continue
 		}
 
-		// add our task if we have one
+		// queued only after commit because the task's workers load the child from the database, so if queuing fails the
+		// schedule has already moved on and the child is failed rather than left pending forever
 		if task != nil {
-			err = tasks.Queue(ctx, rt, rt.Queues.Batch, s.OrgID, task, true)
-			if err != nil {
+			queue := func() error { return tasks.Queue(ctx, rt, rt.Queues.Batch, s.OrgID, task, true) }
+			if err := tasks.WithRetries(3, 100*time.Millisecond, queue); err != nil {
 				log.Error(fmt.Sprintf("error queueing %s task from schedule", task.Type()), "error", err)
+				if err := setChildFailed(context.WithoutCancel(ctx), rt.DB); err != nil {
+					log.Error("error marking unqueued schedule child as failed", "error", err)
+				}
 			}
 		}
 	}
