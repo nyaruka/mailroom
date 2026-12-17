@@ -1,3 +1,8 @@
+## v26.3.206 (2026-12-17)
+ * Limit the permissions of workflow tokens
+ * Update to goflow v0.309.1 and gocommon v1.102.1
+ * Update dependencies
+
 ## v26.3.205 (2026-12-17)
  * Send Android relayer syncs with a direct FCM v1 client and forget unregistered tokens
  * Retry transient FCM send failures and bound the size of logged error bodies
