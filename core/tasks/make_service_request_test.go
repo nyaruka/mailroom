@@ -19,6 +19,7 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/runner"
 	_ "github.com/nyaruka/mailroom/v26/core/runner/handlers"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
+	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
@@ -42,7 +43,7 @@ func TestMakeServiceRequest(t *testing.T) {
 	sessionUUID := scenes[0].SessionUUID()
 
 	newTask := func(pending *flows.PendingRequest) *tasks.MakeServiceRequest {
-		return &tasks.MakeServiceRequest{ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
+		return &tasks.MakeServiceRequest{Sprint: &ctasks.Sprint{UUID: scenes[0].SprintUUID()}, ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
 	}
 
 	first := pendingRequest(t, rt, oa, testdb.Ann)
@@ -94,6 +95,7 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
 	task := &tasks.MakeServiceRequest{
 		ContactID:   testdb.Ann.ID,
+		Sprint:      &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"},
 		SessionUUID: sessionUUID,
 		RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5",
 		Request:     jsonx.MustMarshal(request),
@@ -260,6 +262,70 @@ func TestAsyncServiceRequests(t *testing.T) {
 
 	testsuite.ClearTasks(t, rt)
 	require.NoError(t, rt.Queues.Throttled.Resume(ctx, vc, int(testdb.Org1.ID)))
+}
+
+func TestAsyncServiceRequestsReplyToIncomingMsg(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	// the same flow, which also labels the message it's handling after its requests
+	definition, err := os.ReadFile("../runner/testdata/service_requests.json")
+	require.NoError(t, err)
+	definition = bytes.Replace(definition, []byte(`"text": "@locals._d"`), []byte(`"text": "@locals._d"
+            },
+            {
+              "type": "add_input_labels",
+              "uuid": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+              "labels": [{"uuid": "ebc4dedc-91c4-4ed4-9dd6-daa05ea82698", "name": "Reporting"}]`), 1)
+	path := filepath.Join(t.TempDir(), "labeling.json")
+	require.NoError(t, os.WriteFile(path, definition, 0o644))
+
+	flow := testdb.ImportFlows(t, rt, testdb.Org1, path)[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	rt.Config.AsyncRequestTypes = []string{"model_generate"}
+
+	testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
+	testsuite.FlushTasks(t, rt)
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE contact_uuid = $1`, testdb.Ann.UUID).Returns("W")
+	vc.Do("DEL", fmt.Sprintf("{msgs}:q:%s/0", testdb.TwilioChannel.UUID))
+
+	// a message resumes the session, which is suspended at each of its next two requests before it replies
+	dbMsg := testdb.InsertIncomingMsg(t, rt, testdb.Org1, "0199bad8-f98d-75a3-b641-2718a25ac3f5", testdb.TwilioChannel, testdb.Ann, "hello", models.MsgStatusPending, "")
+	testsuite.QueueContactTask(t, rt, testdb.Org1, testdb.Ann, &ctasks.MsgReceived{
+		ChannelID:     testdb.TwilioChannel.ID,
+		MsgUUID:       dbMsg.UUID,
+		MsgExternalID: "SM123",
+		URN:           testdb.Ann.URN,
+		URNID:         testdb.Ann.URNID,
+		Text:          "hello",
+	})
+	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
+	assertdb.Query(t, rt.DB, `SELECT status FROM msgs_msg WHERE uuid = $1`, dbMsg.UUID).Returns("H")
+
+	assert.Equal(t, map[string]int{"make_service_request": 2, "process_contact_queue": 2}, testsuite.FlushTasks(t, rt))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE contact_uuid = $1`, testdb.Ann.UUID).Returns("C")
+
+	// the reply is still sent as a reply to the message, and the message is still labeled
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O' AND high_priority`, testdb.Ann.ID).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg_labels l JOIN msgs_msg m ON m.id = l.msg_id WHERE m.uuid = $1 AND l.label_id = $2`, dbMsg.UUID, testdb.ReportingLabel.ID).Returns(1)
+
+	queueKey := fmt.Sprintf("{msgs}:q:%s/1", testdb.TwilioChannel.UUID)
+	testsuite.AssertCourierQueues(t, rt, map[string][]int{queueKey: {1}})
+
+	batches, err := valkey.ByteSlices(vc.Do("ZRANGE", queueKey, 0, -1))
+	require.NoError(t, err)
+
+	var msgs []struct {
+		ResponseToExternalID string `json:"response_to_external_id"`
+	}
+	jsonx.MustUnmarshal(batches[0], &msgs)
+	require.Len(t, msgs, 1)
+	assert.Equal(t, "SM123", msgs[0].ResponseToExternalID)
 }
 
 func TestAsyncServiceRequestsInBackgroundFlows(t *testing.T) {

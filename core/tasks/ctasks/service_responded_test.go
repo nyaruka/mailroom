@@ -32,6 +32,7 @@ func TestServiceResponded(t *testing.T) {
 
 	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Ann}, triggers.NewBuilder(flow.Reference()).Manual().Build())
 	sessionUUID := scenes[0].SessionUUID()
+	sprintUUID := scenes[0].SprintUUID()
 
 	// gets the request Ann's session is suspended at, and its response
 	pendingRequest := func() (*flows.PendingRequest, []byte) {
@@ -52,7 +53,7 @@ func TestServiceResponded(t *testing.T) {
 	}
 
 	respond := func(uuid flows.ServiceRequestUUID, responseJSON []byte) {
-		testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
+		testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: sprintUUID}, SessionUUID: sessionUUID, RequestUUID: uuid, Response: responseJSON})
 		assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	}
 
@@ -115,7 +116,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 		fs, err := session.EngineSession(ctx, rt, oa.SessionAssets(), oa.Env(), contact, nil)
 		require.NoError(t, err)
 
-		task := &ctasks.ServiceResponded{SessionUUID: scenes[i].SessionUUID(), RequestUUID: fs.PendingRequest().UUID, Response: []byte(`"garbage"`)}
+		task := &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: scenes[i].SessionUUID(), RequestUUID: fs.PendingRequest().UUID, Response: []byte(`"garbage"`)}
 
 		// Cat's session is interrupted before its response arrives, so that's dropped
 		if c == testdb.Cat {
@@ -160,7 +161,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	testdb.InsertFlowRun(t, rt, testdb.Org1, voiceSession, testdb.Bob, testdb.IVRFlow, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, voiceSession, testdb.IVRFlow.UUID)
 
-	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: voiceSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: voiceSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 	testsuite.FlushTasks(t, rt, "realtime")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, voiceSession).
@@ -173,7 +174,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	_, err = models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
 	require.NoError(t, err)
 
-	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{SessionUUID: annSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: annSession, RequestUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 	testsuite.FlushTasks(t, rt, "realtime")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NOT NULL AS ended FROM flows_flowsession WHERE uuid = $1`, annSession).

@@ -181,7 +181,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 
 	// the response is handled first, taking the session on to its wait, and then the parked events
 	pending := pendingRequest(t, rt, oa, testdb.Ann)
-	makeRequest := &tasks.MakeServiceRequest{ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
+	makeRequest := &tasks.MakeServiceRequest{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, ContactID: testdb.Ann.ID, SessionUUID: sessionUUID, RequestUUID: pending.UUID, Request: jsonx.MustMarshal(pending.Request)}
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, makeRequest, false))
 
 	assert.Equal(t, map[string]int{"make_service_request": 1, "process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
@@ -250,7 +250,7 @@ func TestProcessContactQueueRequeuesResponseWithoutLock(t *testing.T) {
 	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
 	require.NoError(t, err)
 
-	response := &ctasks.ServiceResponded{SessionUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)}
+	response := &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: "0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)}
 	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Ann, response)
 
 	locks, _, err := clocks.TryToLock(ctx, rt, oa, []models.ContactID{testdb.Ann.ID}, time.Second)
@@ -283,7 +283,7 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
 
-	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 
 	// it's tried three times, then the session is failed, which like any interrupt of a suspended session queues a
 	// drain of the contact's queue
@@ -306,7 +306,7 @@ func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
 	})
 	defer restore()
 
-	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 
 	// the response is tried three times, then failing its session is tried three times before it's given up on
 	assert.Equal(t, map[string]int{"process_contact_queue": 5}, testsuite.FlushTasks(t, rt))
@@ -329,7 +329,7 @@ func TestProcessContactQueueFailsSessionOnResponsePanics(t *testing.T) {
 	})
 	defer restore()
 
-	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
+	testsuite.QueueServiceResponse(t, rt, testdb.Org1, testdb.Bob, &ctasks.ServiceResponded{Sprint: &ctasks.Sprint{UUID: "0199e5b2-3f3f-7ad0-8d8d-ec5cc4a5d2a5"}, SessionUUID: sessionUUID, RequestUUID: "0199e5b2-2e2f-7ad0-8d8d-ec5cc4a5d2a5", Response: []byte(`{}`)})
 
 	// perform tasks as a worker does, recovering from panics, until there are none left
 	runs := 0

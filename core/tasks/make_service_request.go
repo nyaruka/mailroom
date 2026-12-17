@@ -37,8 +37,8 @@ type MakeServiceRequest struct {
 	RequestUUID flows.ServiceRequestUUID `json:"request_uuid" validate:"required"`
 	Request     json.RawMessage          `json:"request"      validate:"required"`
 
-	// whether the request is from bulk work, which its response and any further requests are too
-	Bulk bool `json:"bulk,omitempty"`
+	// the state of the sprint the request was made in, which its response passes on
+	Sprint *ctasks.Sprint `json:"sprint" validate:"required"`
 }
 
 func (t *MakeServiceRequest) Type() string {
@@ -71,7 +71,7 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 		RequestUUID: t.RequestUUID,
 		Response:    t.doRequest(ctx, rt, oa),
 		RespondedOn: dates.Now(),
-		Bulk:        t.Bulk,
+		Sprint:      t.Sprint,
 	}
 
 	// the response is carried by a task which drains the contact's queue, so that it's handled before anything queued
