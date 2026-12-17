@@ -190,6 +190,10 @@ func TestStartFlowBatchTaskFailure(t *testing.T) {
 	}
 	assert.Error(t, task.Perform(ctx, rt, oa, testTaskID))
 
-	// the start still completes rather than being left started forever
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("C")
+	// the start is failed rather than left started forever, and the batch completing doesn't mark it completed
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("F")
+
+	// and failed is final
+	require.NoError(t, start.SetCompleted(ctx, rt.DB))
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowstart WHERE id = $1`, start.ID).Returns("F")
 }

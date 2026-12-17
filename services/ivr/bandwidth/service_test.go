@@ -202,6 +202,11 @@ func TestRequestParsing(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, ivr.DialResume{Status: core.DialStatusAnswered, Duration: 80}, resume)
 
+	// a hangup before the transfer was answered
+	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:00:20Z", "startTime": "2026-01-01T10:00:00Z", "cause": "hangup"}`))
+	assert.NoError(t, err)
+	assert.Equal(t, ivr.DialResume{Status: core.DialStatusNoAnswer, Duration: 0}, resume)
+
 	resume, err = svc.ResumeForRequest(newRequest("wait_type=dial", `{"eventType": "transferComplete", "eventTime": "2026-01-01T10:01:00Z", "startTime": "2026-01-01T10:00:00Z", "cause": "busy"}`))
 	assert.NoError(t, err)
 	assert.Equal(t, ivr.DialResume{Status: core.DialStatusBusy, Duration: 0}, resume)

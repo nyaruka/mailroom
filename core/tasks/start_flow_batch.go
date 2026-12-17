@@ -98,6 +98,13 @@ func (t *StartFlowBatch) Perform(ctx context.Context, rt *runtime.Runtime, oa *m
 	cctx, cancel := completionCtx(ctx)
 	defer cancel()
 
+	// a failed batch fails the whole start, which stops the last batch to complete from marking it completed
+	if batchErr != nil {
+		if err := start.SetFailed(cctx, rt.DB); err != nil {
+			batchErr = errors.Join(batchErr, fmt.Errorf("error marking start as failed: %w", err))
+		}
+	}
+
 	// mark start as done if this was the last batch to complete
 	if t.RecordComplete(cctx, rt, taskID) {
 		if err := start.SetCompleted(cctx, rt.DB); err != nil {

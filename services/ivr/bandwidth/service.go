@@ -292,11 +292,11 @@ func (s *service) ResumeForRequest(r *http.Request) (ivr.Resume, error) {
 		return ivr.InputResume{Attachment: utils.Attachment("audio:" + recordingURL)}, nil
 
 	case "dial":
-		status := dialStatusForCause(input.Cause)
+		status := dialStatusForCause(input.Cause, !input.AnswerTime.IsZero())
 
 		// transferComplete has no end time, but is sent as the transferred leg ends
 		duration := 0
-		if status == core.DialStatusAnswered && !input.AnswerTime.IsZero() {
+		if status == core.DialStatusAnswered {
 			duration = int(input.EventTime.Sub(input.AnswerTime).Seconds())
 		}
 
@@ -308,10 +308,14 @@ func (s *service) ResumeForRequest(r *http.Request) (ivr.Resume, error) {
 
 }
 
-func dialStatusForCause(cause string) core.DialStatus {
+func dialStatusForCause(cause string, answered bool) core.DialStatus {
 	switch cause {
-	case "hangup", "": // a transfer which ends with no cause has still connected
-		return core.DialStatusAnswered
+	case "hangup", "":
+		// a normal hangup includes the caller giving up while the transfer is still ringing
+		if answered {
+			return core.DialStatusAnswered
+		}
+		return core.DialStatusNoAnswer
 	case "busy":
 		return core.DialStatusBusy
 	case "timeout", "rejected", "cancel":

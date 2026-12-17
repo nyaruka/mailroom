@@ -64,25 +64,35 @@ func (t *SendBroadcastBatch) Perform(ctx context.Context, rt *runtime.Runtime, o
 		return bcast.SetFailed(ctx, rt.DB)
 	}
 
+	var batchErr error
+
 	// if we're the first batch of the set to start, mark the broadcast itself as started
 	if t.RecordStarted(ctx, rt) {
 		if err := bcast.SetStarted(ctx, rt.DB); err != nil {
-			return fmt.Errorf("error marking broadcast as started: %w", err)
+			batchErr = fmt.Errorf("error marking broadcast as started: %w", err)
 		}
 	}
 
 	// create this batch of messages
-	var batchErr error
-	_, skipped, err := runner.BroadcastWithLock(ctx, rt, oa, bcast, t.BroadcastBatch, models.StartModeBackground, nil)
-	if err != nil {
-		batchErr = fmt.Errorf("error creating broadcast messages: %w", err)
-	} else if len(skipped) > 0 {
-		slog.Warn("failed to acquire locks for contacts", "contacts", skipped)
+	if batchErr == nil {
+		_, skipped, err := runner.BroadcastWithLock(ctx, rt, oa, bcast, t.BroadcastBatch, models.StartModeBackground, nil)
+		if err != nil {
+			batchErr = fmt.Errorf("error creating broadcast messages: %w", err)
+		} else if len(skipped) > 0 {
+			slog.Warn("failed to acquire locks for contacts", "contacts", skipped)
+		}
 	}
 
 	// failed batches aren't retried so they still count towards the broadcast completing
 	cctx, cancel := completionCtx(ctx)
 	defer cancel()
+
+	// a failed batch fails the whole broadcast, which stops the last batch to complete from marking it completed
+	if batchErr != nil {
+		if err := bcast.SetFailed(cctx, rt.DB); err != nil {
+			batchErr = errors.Join(batchErr, fmt.Errorf("error marking broadcast as failed: %w", err))
+		}
+	}
 
 	// mark broadcast as done if this was the last batch to complete
 	if t.RecordComplete(cctx, rt, taskID) {

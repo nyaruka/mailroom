@@ -189,12 +189,12 @@ func (s *FlowStart) SetQueued(ctx context.Context, db DBorTx, contactCount int) 
 	return nil
 }
 
-// SetStarted sets the status of this start to STARTED, if it's not already set to INTERRUPTED
+// SetStarted sets the status of this start to STARTED, if it's not already INTERRUPTED or FAILED
 func (s *FlowStart) SetStarted(ctx context.Context, db DBorTx) error {
 	return s.setStatus(ctx, db, StartStatusStarted)
 }
 
-// SetCompleted sets the status of this start to COMPLETED, if it's not already set to INTERRUPTED
+// SetCompleted sets the status of this start to COMPLETED, if it's not already INTERRUPTED or FAILED
 func (s *FlowStart) SetCompleted(ctx context.Context, db DBorTx) error {
 	return s.setStatus(ctx, db, StartStatusCompleted)
 }
@@ -215,11 +215,12 @@ func (s *FlowStart) SetFailed(ctx context.Context, db DBorTx) error {
 }
 
 func (s *FlowStart) setStatus(ctx context.Context, db DBorTx, status StartStatus) error {
-	if s.Status != StartStatusInterrupted {
+	// interrupted and failed are final, so a later batch completing can't hide that an earlier one failed
+	if s.Status != StartStatusInterrupted && s.Status != StartStatusFailed {
 		s.Status = status
 	}
 	if s.ID != NilStartID {
-		_, err := db.ExecContext(ctx, "UPDATE flows_flowstart SET status = $2, modified_on = NOW() WHERE id = $1 AND status != 'I'", s.ID, status)
+		_, err := db.ExecContext(ctx, "UPDATE flows_flowstart SET status = $2, modified_on = NOW() WHERE id = $1 AND status NOT IN ('I', 'F')", s.ID, status)
 		if err != nil {
 			return fmt.Errorf("error updating start #%d with status=%s: %w", s.ID, status, err)
 		}
