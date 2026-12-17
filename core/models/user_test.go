@@ -72,9 +72,9 @@ func TestLoadUsers(t *testing.T) {
 	err = rt.DB.Get(&groupID, `INSERT INTO auth_group(name) VALUES('Global Admins') RETURNING id`)
 	require.NoError(t, err)
 	err = rt.DB.Get(&globalAdminID, `INSERT INTO users_user(
-		password, is_superuser, uuid, first_name, last_name, email, language, date_joined, is_system, is_staff, is_active, settings
+		password, is_superuser, uuid, first_name, last_name, email, language, date_joined, is_system, is_agent, is_staff, is_active, settings
 	) VALUES(
-		'', FALSE, 'b2b1f7a8-9a1c-4e2f-8d3a-5c6e7f8a9b0c', 'Gloria', 'Global', 'gloria@textit.com', 'en-us', NOW(), FALSE, FALSE, TRUE, '{}'
+		'', FALSE, 'b2b1f7a8-9a1c-4e2f-8d3a-5c6e7f8a9b0c', 'Gloria', 'Global', 'gloria@textit.com', 'en-us', NOW(), FALSE, FALSE, FALSE, TRUE, '{}'
 	) RETURNING id`)
 	require.NoError(t, err)
 	rt.DB.MustExec(`INSERT INTO users_user_groups(user_id, group_id) VALUES($1, $2)`, globalAdminID, groupID)
