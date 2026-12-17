@@ -46,7 +46,7 @@ SELECT ROW_TO_JSON(r) FROM (
       SELECT a.id, a.uuid, a.org_id, a.name, JSON_BUILD_OBJECT('uuid', l.uuid, 'name', l.name) AS model, a.user_id
         FROM ai_agent a
   INNER JOIN ai_llm l ON l.id = a.llm_id
-       WHERE a.org_id = $1 AND a.deleted_on IS NULL
+       WHERE a.org_id = $1 AND a.deleted_on IS NULL AND l.deleted_on IS NULL
     ORDER BY a.created_on ASC
 ) r;`
 

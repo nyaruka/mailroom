@@ -22,6 +22,11 @@ func TestAgents(t *testing.T) {
 
 	rt.DB.MustExec(`UPDATE ai_agent SET deleted_on = NOW() WHERE id = $1`, deleted.ID)
 
+	// an agent whose LLM has been deleted isn't loaded either
+	deletedLLM := testdb.InsertLLM(t, rt, testdb.Org1, "7b9d1f3a-5c6e-4a8b-9d0f-1a2b3c4d5e96", "test", "gpt-4", "Gone", map[string]any{}, "G")
+	testdb.InsertAgent(t, rt, testdb.Org1, "2a4c6e8f-0b1d-4f3a-8c5e-7f9a1b3c5d17", "Orphan Bot", deletedLLM)
+	rt.DB.MustExec(`UPDATE ai_llm SET deleted_on = NOW() WHERE id = $1`, deletedLLM.ID)
+
 	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshAgents)
 	require.NoError(t, err)
 
