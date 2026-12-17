@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -238,6 +237,8 @@ type ResumeRequest struct {
 	Direction        string    `json:"direction"`
 	CallID           string    `json:"callID"`
 	StartTime        time.Time `json:"startTime"`
+	AnswerTime       time.Time `json:"answerTime"`
+	Cause            string    `json:"cause"`
 	Digits           string    `json:"digits"`
 	TerminatingDigit string    `json:"terminatingDigit"`
 	MediaURL         string    `json:"mediaUrl"`
@@ -282,23 +283,42 @@ func (s *service) ResumeForRequest(r *http.Request) (ivr.Resume, error) {
 
 	case "record":
 		recordingURL := input.MediaURL
-		recordingStatus := input.Status
 
-		if recordingURL == "" || recordingStatus == "" {
+		// recordComplete has no status field, so the media URL alone says whether there's a recording
+		if recordingURL == "" {
 			return ivr.InputResume{}, nil
 		}
 		slog.Info("input found recording", "recording_url", recordingURL)
 		return ivr.InputResume{Attachment: utils.Attachment("audio:" + recordingURL)}, nil
 
 	case "dial":
-		duration := time.Since(input.StartTime).Seconds()
+		status := dialStatusForCause(input.Cause)
 
-		return ivr.DialResume{Status: core.DialStatus("answered"), Duration: int(duration)}, nil
+		// transferComplete has no end time, but is sent as the transferred leg ends
+		duration := 0
+		if status == core.DialStatusAnswered && !input.AnswerTime.IsZero() {
+			duration = int(input.EventTime.Sub(input.AnswerTime).Seconds())
+		}
+
+		return ivr.DialResume{Status: status, Duration: duration}, nil
 
 	default:
 		return nil, fmt.Errorf("unknown wait_type: %s", waitType)
 	}
 
+}
+
+func dialStatusForCause(cause string) core.DialStatus {
+	switch cause {
+	case "hangup", "": // a transfer which ends with no cause has still connected
+		return core.DialStatusAnswered
+	case "busy":
+		return core.DialStatusBusy
+	case "timeout", "rejected", "cancel":
+		return core.DialStatusNoAnswer
+	default:
+		return core.DialStatusFailed
+	}
 }
 
 type StatusRequest struct {
@@ -335,7 +355,7 @@ func (s *service) StatusForRequest(r *http.Request) (models.CallStatus, models.C
 	}
 
 	if status.EventType == "machineDetectionComplete" {
-		if status.MachineDetectionResult.Value != "human" {
+		if status.MachineDetectionResult != nil && status.MachineDetectionResult.Value != "human" {
 			return models.CallStatusErrored, models.CallErrorMachine, 0
 		}
 	}
@@ -372,9 +392,16 @@ func (s *service) URNForRequest(r *http.Request) (urns.URN, error) {
 	if err != nil {
 		return "", fmt.Errorf("error reading body from request: %w", err)
 	}
-	tel, _ := jsonparser.GetString(body, "to")
+
+	// the contact is the caller on an incoming call and the callee on an outgoing one
+	key := "to"
+	if direction, _ := jsonparser.GetString(body, "direction"); direction == "inbound" {
+		key = "from"
+	}
+
+	tel, _ := jsonparser.GetString(body, key)
 	if tel == "" {
-		return "", errors.New("no 'to' key found in request")
+		return "", fmt.Errorf("no '%s' key found in request", key)
 	}
 	return urns.ParsePhone(tel, "", true, false)
 }

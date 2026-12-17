@@ -16,6 +16,7 @@ import (
 )
 
 var statuses = map[string]templates.TranslationStatus{
+	"RECEIVED":  templates.StatusPending, // Twilio has the request but WhatsApp hasn't started reviewing it
 	"PENDING":   templates.StatusPending,
 	"APPROVED":  templates.StatusApproved,
 	"REJECTED":  templates.StatusRejected,

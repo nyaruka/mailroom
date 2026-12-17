@@ -114,6 +114,10 @@ func (s *service) respond(ctx context.Context, instructions, input string, maxTo
 		return nil, nil, s.error(err, instructions, input)
 	}
 
+	if len(resp.Choices) == 0 {
+		return nil, nil, &ai.ServiceError{Message: "response has no choices", Code: ai.ErrorUnknown, Instructions: instructions, Input: input}
+	}
+
 	output := strings.TrimSpace(resp.Choices[0].Message.Content)
 	if output == "" && resp.Choices[0].FinishReason == "length" {
 		msg := "response truncated with no output: token limit reached"
