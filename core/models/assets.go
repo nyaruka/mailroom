@@ -42,6 +42,7 @@ const (
 	RefreshTopics    = Refresh(1 << 15)
 	RefreshTriggers  = Refresh(1 << 16)
 	RefreshUsers     = Refresh(1 << 17)
+	RefreshAgents    = Refresh(1 << 18)
 )
 
 // OrgAssets is our top level cache of all things contained in an org. It is used to build
@@ -79,6 +80,8 @@ type OrgAssets struct {
 
 	labels       []assets.Label
 	labelsByUUID map[assets.LabelUUID]*Label
+
+	agents []assets.Agent
 
 	llms     []assets.Model
 	llmsByID map[LLMID]*LLM
@@ -280,6 +283,15 @@ func NewOrgAssets(ctx context.Context, rt *runtime.Runtime, orgID OrgID, prev *O
 	} else {
 		oa.llms = prev.llms
 		oa.llmsByID = prev.llmsByID
+	}
+
+	if prev == nil || refresh&RefreshAgents > 0 {
+		oa.agents, err = loadAssetType(ctx, db, orgID, "agents", loadAgents)
+		if err != nil {
+			return nil, fmt.Errorf("error loading agents for org %d: %w", orgID, err)
+		}
+	} else {
+		oa.agents = prev.agents
 	}
 
 	if prev == nil || refresh&RefreshResthooks > 0 {
@@ -610,6 +622,10 @@ func (a *OrgAssets) Labels() ([]assets.Label, error) {
 
 func (a *OrgAssets) LabelByUUID(uuid assets.LabelUUID) *Label {
 	return a.labelsByUUID[uuid]
+}
+
+func (a *OrgAssets) Agents() ([]assets.Agent, error) {
+	return a.agents, nil
 }
 
 func (a *OrgAssets) Models() ([]assets.Model, error) {
