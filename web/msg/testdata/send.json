@@ -33,9 +33,9 @@
             "contact_id": 123456789,
             "text": "hello"
         },
-        "status": 500,
+        "status": 400,
         "response": {
-            "error": "error loading contact: sql: no rows in result set"
+            "error": "no such contact: 123456789"
         }
     },
     {

@@ -28,8 +28,8 @@ const (
 	maxErrorBody     = 256
 )
 
-// ErrUnregistered is returned when a registration token is no longer valid, e.g. because the app was uninstalled,
-// so it should be forgotten rather than retried.
+// ErrUnregistered is returned when a registration token will never work, e.g. because the app was uninstalled or the
+// token belongs to another sender, so it should be forgotten rather than retried.
 var ErrUnregistered = errors.New("registration token is unregistered")
 
 // Message is a message to a single device
@@ -50,7 +50,10 @@ type errorResponse struct {
 		Message string `json:"message"`
 		Status  string `json:"status"`
 		Details []struct {
-			ErrorCode string `json:"errorCode"`
+			ErrorCode       string `json:"errorCode"`
+			FieldViolations []struct {
+				Field string `json:"field"`
+			} `json:"fieldViolations"`
 		} `json:"details"`
 	} `json:"error"`
 }
@@ -145,8 +148,15 @@ func (s *Service) Send(ctx context.Context, msg *Message) error {
 			resp.StatusCode, stringsx.TruncateEllipsis(string(body), maxErrorBody))
 	}
 	for _, d := range er.Error.Details {
-		if d.ErrorCode == "UNREGISTERED" {
+		if d.ErrorCode == "UNREGISTERED" || d.ErrorCode == "SENDER_ID_MISMATCH" {
 			return ErrUnregistered
+		}
+
+		// INVALID_ARGUMENT is also returned for a bad payload, so only the token being named as invalid means it's dead
+		for _, v := range d.FieldViolations {
+			if v.Field == "message.token" {
+				return ErrUnregistered
+			}
 		}
 	}
 	return fmt.Errorf("error calling FCM: %s: %s", er.Error.Status, er.Error.Message)

@@ -2,6 +2,7 @@ package contact
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -65,6 +66,10 @@ func handleSearch(ctx context.Context, rt *runtime.Runtime, r *searchRequest) (a
 	}
 
 	group := oa.GroupByID(r.GroupID)
+	if group == nil {
+		return errors.New("no such group"), http.StatusBadRequest, nil
+	}
+
 	if r.Limit == 0 {
 		r.Limit = 50
 	}

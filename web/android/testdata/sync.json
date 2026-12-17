@@ -15,9 +15,33 @@
         "body": {
             "channel_id": 5000
         },
-        "status": 500,
+        "status": 400,
         "response": {
-            "error": "error resolving channel: error fetching channel by id 5000: error scanning row JSON: sql: no rows in result set"
+            "error": "no such android channel: 5000"
+        }
+    },
+    {
+        "label": "non-android channel",
+        "method": "POST",
+        "path": "/mi/android/sync",
+        "body": {
+            "channel_id": 10000
+        },
+        "status": 400,
+        "response": {
+            "error": "no such android channel: 10000"
+        }
+    },
+    {
+        "label": "deleted android channel",
+        "method": "POST",
+        "path": "/mi/android/sync",
+        "body": {
+            "channel_id": 30002
+        },
+        "status": 400,
+        "response": {
+            "error": "no such android channel: 30002"
         }
     },
     {

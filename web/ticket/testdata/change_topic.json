@@ -18,6 +18,24 @@
         }
     },
     {
+        "label": "error if topic doesn't exist",
+        "method": "POST",
+        "path": "/mi/ticket/change_topic",
+        "body": {
+            "org_id": 1,
+            "user_id": 2,
+            "ticket_uuids": [
+                "01992f54-5ab6-717a-a39e-e8ca91fb7262"
+            ],
+            "topic_uuid": "aa2e9a3e-6f6b-4a4e-9c2a-4b7c2f0b1e11",
+            "via": "api"
+        },
+        "status": 400,
+        "response": {
+            "error": "no such topic: aa2e9a3e-6f6b-4a4e-9c2a-4b7c2f0b1e11"
+        }
+    },
+    {
         "label": "changes the topic of the given tickets",
         "method": "POST",
         "path": "/mi/ticket/change_topic",

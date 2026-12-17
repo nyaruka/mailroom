@@ -2,6 +2,8 @@ package msg
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -46,7 +48,9 @@ func handleSend(ctx context.Context, rt *runtime.Runtime, r *sendRequest) (any, 
 
 	// load the contact and convert to engine contact
 	mc, err := models.LoadContact(ctx, rt.DB, oa, r.ContactID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, http.StatusBadRequest, fmt.Errorf("no such contact: %d", r.ContactID)
+	} else if err != nil {
 		return nil, 0, fmt.Errorf("error loading contact: %w", err)
 	}
 

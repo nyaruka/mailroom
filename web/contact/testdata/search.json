@@ -10,6 +10,20 @@
         }
     },
     {
+        "label": "error if group doesn't exist",
+        "method": "POST",
+        "path": "/mi/contact/search",
+        "body": {
+            "org_id": 1,
+            "query": "",
+            "group_id": 1234567
+        },
+        "status": 400,
+        "response": {
+            "error": "no such group"
+        }
+    },
+    {
         "label": "query error if property not resolveable",
         "method": "POST",
         "path": "/mi/contact/search",

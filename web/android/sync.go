@@ -2,6 +2,7 @@ package android
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -20,6 +21,13 @@ type syncRequest struct {
 }
 
 func handleSync(ctx context.Context, rt *runtime.Runtime, r *syncRequest) (any, int, error) {
+	ac, err := models.GetAndroidChannel(ctx, rt.DB, r.ChannelID)
+	if errors.Is(err, models.ErrNotFound) || (err == nil && !ac.IsActive) {
+		return nil, http.StatusBadRequest, fmt.Errorf("no such android channel: %d", r.ChannelID)
+	} else if err != nil {
+		return nil, 0, fmt.Errorf("error resolving channel: %w", err)
+	}
+
 	channel, err := models.GetChannelByID(ctx, rt.DB.DB, r.ChannelID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("error resolving channel: %w", err)

@@ -85,7 +85,8 @@ func handleRelayerSync(ctx context.Context, rt *runtime.Runtime, r *http.Request
 	requestTS := r.URL.Query().Get("ts")
 	ts, err := strconv.ParseInt(requestTS, 10, 64)
 	if err != nil {
-		return fmt.Errorf("unreadable ts on relayer sync: %s", requestTS)
+		// the ts is part of what's signed, so a request without one can't be authenticated
+		return writeSyncError(w, errorIDSignature, "Invalid timestamp")
 	}
 	if absDuration(time.Since(time.Unix(ts, 0))) > relayerRequestMaxAge {
 		return writeSyncError(w, errorIDOldRequest, "Old Request")

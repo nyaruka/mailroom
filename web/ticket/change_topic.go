@@ -39,7 +39,7 @@ func handleChangeTopic(ctx context.Context, rt *runtime.Runtime, r *changeTopicR
 
 	topic := oa.SessionAssets().Topics().Get(r.TopicUUID)
 	if topic == nil {
-		return nil, 0, fmt.Errorf("no such topic: %s", r.TopicUUID)
+		return nil, http.StatusBadRequest, fmt.Errorf("no such topic: %s", r.TopicUUID)
 	}
 
 	mod := func(t *models.Ticket) flows.Modifier {

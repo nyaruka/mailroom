@@ -9,6 +9,32 @@
         }
     },
     {
+        "label": "error if channel doesn't exist",
+        "method": "POST",
+        "path": "/mi/channel/interrupt",
+        "body": {
+            "org_id": 1,
+            "channel_id": 123456
+        },
+        "status": 400,
+        "response": {
+            "error": "no such channel: 123456"
+        }
+    },
+    {
+        "label": "error if channel belongs to another workspace",
+        "method": "POST",
+        "path": "/mi/channel/interrupt",
+        "body": {
+            "org_id": 2,
+            "channel_id": 10000
+        },
+        "status": 400,
+        "response": {
+            "error": "no such channel: 10000"
+        }
+    },
+    {
         "label": "response is empty on success",
         "method": "POST",
         "path": "/mi/channel/interrupt",

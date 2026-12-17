@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/nyaruka/gocommon/dbutil"
+	"github.com/nyaruka/gocommon/i18n"
 	"github.com/nyaruka/gocommon/stringsx"
 	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
 	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
+	"github.com/nyaruka/null/v3"
 )
 
 // CreateMessage creates an incoming message reported by an Android relayer, returning the id of the new message - or
@@ -39,8 +41,6 @@ func CreateMessage(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsset
 		return models.NilMsgID, false, fmt.Errorf("error inserting message: %w", err)
 	}
 
-	models.IncrementMsgTallies(ctx, rt, oa.OrgID(), []*models.Msg{m})
-
 	err = tasks.QueueContact(ctx, rt, oa.OrgID(), m.ContactID(), &ctasks.MsgReceived{
 		ChannelID:     m.ChannelID(),
 		MsgUUID:       m.UUID(),
@@ -50,10 +50,26 @@ func CreateMessage(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsset
 		Text:          m.Text(),
 	})
 	if err != nil {
-		return models.NilMsgID, false, fmt.Errorf("error queueing handle task: %w", err)
+		// the relayer will resend this message, and it would be taken as a duplicate and never handled if we left it
+		err = fmt.Errorf("error queueing handle task: %w", err)
+		return models.NilMsgID, false, errors.Join(err, deleteUnqueued(ctx, rt, "msgs_msg", int64(m.ID())))
 	}
 
+	models.IncrementMsgTallies(ctx, rt, oa.OrgID(), []*models.Msg{m})
+
 	return m.ID(), false, nil
+}
+
+// deleteUnqueued deletes a row we just inserted but failed to queue handling for. Queuing failing is often down to
+// the request's context having run out, which mustn't stop us cleaning up.
+func deleteUnqueued(ctx context.Context, rt *runtime.Runtime, table string, id int64) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+
+	if _, err := rt.DB.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE id = $1`, table), id); err != nil {
+		return fmt.Errorf("error deleting unqueued row from %s: %w", table, err)
+	}
+	return nil
 }
 
 func checkDuplicate(ctx context.Context, rt *runtime.Runtime, text string, contactID models.ContactID, sentOn time.Time) (models.MsgID, error) {
@@ -75,13 +91,12 @@ type contactAndURN struct {
 }
 
 func resolveContact(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channelID models.ChannelID, phone string) (*contactAndURN, error) {
-	// a channel that's been disabled or released is still one an Android relayer can be syncing
-	channel := oa.ChannelByID(channelID)
-	if channel == nil {
-		return nil, fmt.Errorf("no active channel with id %d", channelID)
+	country, err := channelCountry(ctx, rt, oa, channelID)
+	if err != nil {
+		return nil, err
 	}
 
-	urn, err := urns.ParsePhone(phone, channel.Country(), true, true)
+	urn, err := urns.ParsePhone(phone, country, true, true)
 	if err != nil {
 		return nil, models.NewURNInvalidError(0, err)
 	}
@@ -109,6 +124,20 @@ func resolveContact(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 	}
 
 	return &contactAndURN{contactID: mc.ID(), urnID: urnID, urn: urn}, nil
+}
+
+// channelCountry gets the country of the given channel. A disabled channel isn't in the org's assets but its relayer
+// still syncs, and what it receives is recorded like any other channel's - just not handled by flows.
+func channelCountry(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channelID models.ChannelID) (i18n.Country, error) {
+	if channel := oa.ChannelByID(channelID); channel != nil {
+		return channel.Country(), nil
+	}
+
+	var country null.String
+	if err := rt.DB.GetContext(ctx, &country, `SELECT country FROM channels_channel WHERE id = $1`, channelID); err != nil {
+		return "", fmt.Errorf("error loading country for channel %d: %w", channelID, err)
+	}
+	return i18n.Country(country), nil
 }
 
 // isInvalidURN reports whether the error is the device having given us a phone number we can't make sense of.

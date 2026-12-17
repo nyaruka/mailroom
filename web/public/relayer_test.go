@@ -115,9 +115,10 @@ func TestRelayerSyncAuth(t *testing.T) {
 	assert.Equal(t, float64(3), resp["error_id"])
 	assert.Equal(t, "Old Request", resp["error"])
 
-	// a request with no readable ts at all is broken rather than merely old
-	status, _ = relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, fcm, func(q *relayerQuery) { q.ts = "" })
-	assert.Equal(t, 500, status)
+	// a request with no readable ts at all can't be authenticated
+	status, resp = relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, fcm, func(q *relayerQuery) { q.ts = "" })
+	assert.Equal(t, 401, status)
+	assert.Equal(t, float64(1), resp["error_id"])
 
 	// a body that doesn't start with an fcm command is rejected
 	status, resp = relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, `{"cmds":[{"cmd":"status","p_lvl":80}]}`, nil)
@@ -459,9 +460,7 @@ func TestRelayerSyncPreservesStatusesOnFailure(t *testing.T) {
 
 	out1 := testdb.InsertOutgoingMsg(t, rt, testdb.Org1, "0199bad8-f98d-75a3-b641-2718a25ac3f5", testdb.AndroidChannel, testdb.Ann, "hi", nil, models.MsgStatusQueued, false)
 
-	// the channel is disabled, so it isn't in assets and anything needing a contact will fail
-	rt.DB.MustExec(`UPDATE channels_channel SET is_enabled = FALSE WHERE id = $1`, testdb.AndroidChannel.ID)
-	models.FlushCache()
+	failIncomingMsgs(t, rt, "incoming!")
 
 	body := fmt.Sprintf(`{"cmds":[
 		{"cmd":"fcm","fcm_id":"FCM123"},
@@ -484,6 +483,65 @@ func TestRelayerSyncPreservesStatusesOnFailure(t *testing.T) {
 
 	rt.Dynamo.Main.Flush()
 	dyntest.AssertCount(t, rt.Dynamo.Main.Client(), rt.Dynamo.Main.Table(), 1)
+}
+
+// makes inserting an incoming message with the given text fail, so that a command creating one fails its sync
+func failIncomingMsgs(t *testing.T, rt *runtime.Runtime, text string) {
+	rt.DB.MustExec(`CREATE FUNCTION test_fail_msg() RETURNS TRIGGER AS $$ BEGIN RAISE EXCEPTION 'boom'; END; $$ LANGUAGE plpgsql`)
+	rt.DB.MustExec(fmt.Sprintf(`CREATE TRIGGER test_fail_msg BEFORE INSERT ON msgs_msg FOR EACH ROW WHEN (NEW.text = '%s') EXECUTE FUNCTION test_fail_msg()`, text))
+	t.Cleanup(func() {
+		rt.DB.MustExec(`DROP TRIGGER test_fail_msg ON msgs_msg`)
+		rt.DB.MustExec(`DROP FUNCTION test_fail_msg()`)
+	})
+}
+
+func TestRelayerSyncResentCalls(t *testing.T) {
+	_, rt := testsuite.Runtime(t)
+	startServer(t, rt)
+	claimAndroidChannel(t, rt)
+	failIncomingMsgs(t, rt, "boom")
+
+	body := `{"cmds":[
+		{"cmd":"fcm","fcm_id":"FCM123"},
+		{"cmd":"call","phone":"+593979000111","type":"mo_miss","ts":1746361846000,"dur":0,"p_id":1},
+		{"cmd":"call","phone":"+593979000111","type":"mo_call","ts":1746361847000,"dur":12,"p_id":2},
+		{"cmd":"mo_sms","phone":"+593979000111","msg":"boom","ts":1746361848000,"p_id":3}
+	]}`
+
+	// a later command failing fails the whole sync, so nothing is acked and the device will send it all again
+	status, _ := relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, body, nil)
+	assert.Equal(t, 500, status)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channelevent WHERE channel_id = $1`, testdb.AndroidChannel.ID).Returns(2)
+
+	// when it does, the calls we've already recorded aren't recorded again, but are still acked
+	status, resp := relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, strings.Replace(body, `"boom"`, `"ok"`, 1), nil)
+	assert.Equal(t, 200, status)
+	assert.Len(t, resp["cmds"], 3)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channelevent WHERE channel_id = $1`, testdb.AndroidChannel.ID).Returns(2)
+}
+
+func TestRelayerSyncDisabledChannel(t *testing.T) {
+	_, rt := testsuite.Runtime(t)
+	startServer(t, rt)
+	claimAndroidChannel(t, rt)
+
+	// a disabled channel isn't in assets, but what its device receives is still recorded
+	rt.DB.MustExec(`UPDATE channels_channel SET is_enabled = FALSE, country = 'EC' WHERE id = $1`, testdb.AndroidChannel.ID)
+	models.FlushCache()
+
+	body := `{"cmds":[
+		{"cmd":"fcm","fcm_id":"FCM123"},
+		{"cmd":"mo_sms","phone":"0979000111","msg":"incoming!","ts":1746361848000,"p_id":1},
+		{"cmd":"call","phone":"0979000111","type":"mo_miss","ts":1746361849000,"dur":0,"p_id":2}
+	]}`
+
+	status, resp := relayerSync(t, rt, testdb.AndroidChannel.ID, relayerSecret, body, nil)
+	assert.Equal(t, 200, status)
+	assert.Len(t, resp["cmds"], 2)
+
+	// a local number is still read with the channel's country
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg m JOIN contacts_contacturn u ON u.id = m.contact_urn_id WHERE m.direction = 'I' AND m.text = 'incoming!' AND u.identity = 'tel:+593979000111'`).Returns(1)
+	assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channelevent WHERE event_type = 'mo_miss' AND channel_id = $1`, testdb.AndroidChannel.ID).Returns(1)
 }
 
 func TestRelayerSyncHostilePayload(t *testing.T) {
