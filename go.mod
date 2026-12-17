@@ -19,7 +19,7 @@ require (
 	github.com/gorilla/schema v1.4.1
 	github.com/lib/pq v1.12.3
 	github.com/nyaruka/ezconf v0.9.0
-	github.com/nyaruka/gocommon v1.102.0
+	github.com/nyaruka/gocommon v1.102.1
 	github.com/nyaruka/goflow v0.309.0
 	github.com/nyaruka/null/v3 v3.1.0
 	github.com/nyaruka/vkutil v0.31.0
