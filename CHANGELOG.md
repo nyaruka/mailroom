@@ -1,3 +1,17 @@
+## v26.3.207 (2026-12-17)
+ * Carry sprint state across async service requests
+ * Report contacts whose changes rolled back as skipped, and as import errors
+ * Return committed scenes from BulkCommit so callers only report on those
+ * Fix scheduled broadcast audiences, broadcast creators, per-contact broadcast evaluation and past next fires
+ * Fix last-seen campaign fires, flow start queuing, call status writes and bulk commit retries
+ * Complete batch sets on failure, release locks after timeouts and retry every throttled call
+ * Fix IVR resumes, Bandwidth parsing, Azure empty responses and Twilio received templates
+ * Require a token for org metrics and fix client errors, Android sync failures and FCM token handling
+ * Fail starts and broadcasts with a failed batch, and only treat answered Bandwidth transfers as answered
+ * Don't report an unregistered FCM token as an error
+ * Regenerate test database dump for AI agents
+ * Update gocommon to v1.102.2 and phonenumbers to v2.1.2
+
 ## v26.3.206 (2026-12-17)
  * Limit the permissions of workflow tokens
  * Update to goflow v0.309.1 and gocommon v1.102.1
