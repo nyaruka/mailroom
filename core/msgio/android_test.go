@@ -3,6 +3,7 @@ package msgio_test
 import (
 	"testing"
 
+	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/msgio"
 	"github.com/nyaruka/mailroom/v26/testsuite"
@@ -33,7 +34,8 @@ func TestSyncAndroidChannel(t *testing.T) {
 	err = msgio.SyncAndroidChannel(ctx, rt, channel1)
 	assert.NoError(t, err)
 	err = msgio.SyncAndroidChannel(ctx, rt, channel2)
-	assert.EqualError(t, err, "error syncing channel: 401 error: 401 Unauthorized")
+	assert.EqualError(t, err, "error syncing channel: registration token is unregistered")
+	assertdb.Query(t, rt.DB, `SELECT config->>'FCM_ID' FROM channels_channel WHERE id = $1`, testChannel2.ID).Returns("")
 	err = msgio.SyncAndroidChannel(ctx, rt, channel3)
 	assert.NoError(t, err)
 

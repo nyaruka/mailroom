@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/appleboy/go-fcm"
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/mailroom/v26/core/crons"
@@ -20,6 +19,7 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/worker"
 	"github.com/nyaruka/mailroom/v26/runtime"
 	"github.com/nyaruka/mailroom/v26/services/embeddings/intfloat"
+	"github.com/nyaruka/mailroom/v26/services/fcm"
 	"github.com/nyaruka/mailroom/v26/web"
 )
 
@@ -108,7 +108,7 @@ func startService(rt *runtime.Runtime) (*service, error) {
 	// create the services which are only enabled in some deployments - a failure to create one leaves it nil, which
 	// is how callers know the feature is unavailable, so it must not be assigned to on the error path
 	if c.AndroidCredentials != "" {
-		fcmClient, err := fcm.NewClient(s.ctx, fcm.WithCredentialsJSON([]byte(c.AndroidCredentials)))
+		fcmClient, err := fcm.NewService(rt.HTTP.Services, fcm.NewRetries(500*time.Millisecond, time.Second, 2*time.Second), []byte(c.AndroidCredentials))
 		if err != nil {
 			log.Error("unable to create FCM client", "error", err)
 		} else {

@@ -218,6 +218,18 @@ func UpdateAndroidChannelApp(ctx context.Context, db DBorTx, id ChannelID, fcmID
 	return nil
 }
 
+// ClearAndroidChannelFCMID forgets the given FCM registration id of a relayer, unless it has since reported another.
+func ClearAndroidChannelFCMID(ctx context.Context, db DBorTx, id ChannelID, fcmID string) error {
+	_, err := db.ExecContext(ctx,
+		`UPDATE channels_channel SET config = config || jsonb_build_object($2::text, ''), modified_on = NOW() WHERE id = $1 AND config->>$2 = $3`,
+		id, ChannelConfigFCMID, fcmID,
+	)
+	if err != nil {
+		return fmt.Errorf("error clearing channel FCM id: %w", err)
+	}
+	return nil
+}
+
 // UpdateAndroidChannelDevice records the device and OS a relayer reports for itself.
 func UpdateAndroidChannelDevice(ctx context.Context, db DBorTx, id ChannelID, device, os string) error {
 	_, err := db.ExecContext(ctx,

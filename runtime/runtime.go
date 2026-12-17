@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"time"
 
-	"firebase.google.com/go/v4/messaging"
 	valkey "github.com/gomodule/redigo/redis"
 	"github.com/lib/pq"
 	"github.com/nyaruka/gocommon/aws/cwatch"
 	"github.com/nyaruka/gocommon/aws/s3x"
 	"github.com/nyaruka/gocommon/centrifugo"
 	"github.com/nyaruka/gocommon/dbutil"
+	"github.com/nyaruka/mailroom/v26/services/fcm"
 	"github.com/nyaruka/vkutil"
 	"github.com/vinovest/sqlx"
 )
@@ -46,7 +46,7 @@ type Runtime struct {
 
 // FCMClient is an interface to allow mocking in tests
 type FCMClient interface {
-	Send(ctx context.Context, message ...*messaging.Message) (*messaging.BatchResponse, error)
+	Send(ctx context.Context, msg *fcm.Message) error
 }
 
 // Embedder turns text into vector embeddings for knowledge base indexing and search. Nil when no embeddings
