@@ -10,6 +10,7 @@ import (
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
 	"github.com/nyaruka/mailroom/v26/core/tasks"
+	"github.com/nyaruka/mailroom/v26/core/tasks/ctasks"
 	"github.com/nyaruka/mailroom/v26/runtime"
 )
 
@@ -44,7 +45,7 @@ func (h *queueServiceRequests) Execute(ctx context.Context, rt *runtime.Runtime,
 			SessionUUID: s.SessionUUID(),
 			RequestUUID: pending.UUID,
 			Request:     requestJSON,
-			Bulk:        bulk,
+			Sprint:      ctasks.NewSprint(ctx, s),
 		}
 
 		queue := func() error { return tasks.Queue(ctx, rt, rt.Queues.Requests, oa.OrgID(), task, !bulk) }

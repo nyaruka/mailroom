@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nyaruka/goflow/core"
+	"github.com/nyaruka/goflow/core/events"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
@@ -27,8 +28,48 @@ type ServiceResponded struct {
 	Response    json.RawMessage          `json:"response"     validate:"required"`
 	RespondedOn time.Time                `json:"responded_on"`
 
-	// whether the request was from bulk work, so that any further requests from the session are queued as such
+	// the state of the sprint the request was made in, which the response continues
+	Sprint *Sprint `json:"sprint" validate:"required"`
+}
+
+// Sprint is what a sprint needs carried across a service request it's suspended at, which isn't in its session: how it
+// was started, rather than what it has done, so that it's continued as it would have carried on inline
+type Sprint struct {
+	UUID flows.SprintUUID `json:"uuid" validate:"required"`
+
+	// whether the sprint is bulk work, so that its further requests are queued as such
 	Bulk bool `json:"bulk,omitempty"`
+
+	// the incoming message the sprint is handling, if any, so that its messages are still sent as replies to it and its
+	// labels still added to it
+	IncomingMsg *IncomingMsg `json:"incoming_msg,omitempty"`
+}
+
+type IncomingMsg struct {
+	UUID  events.EventUUID `json:"uuid"             validate:"required"`
+	ExtID string           `json:"ext_id,omitempty"`
+}
+
+// NewSprint captures the state of the given scene's sprint which is to be carried across its pending service request
+func NewSprint(ctx context.Context, scene *runner.Scene) *Sprint {
+	s := &Sprint{UUID: scene.SprintUUID(), Bulk: runner.IsBulk(ctx)}
+	if scene.IncomingMsg != nil {
+		s.IncomingMsg = &IncomingMsg{UUID: scene.IncomingMsg.UUID, ExtID: scene.IncomingMsg.ExtID}
+	}
+	return s
+}
+
+// restores the sprint's state to the given context and the scene that's to continue it
+func (s *Sprint) restore(ctx context.Context, scene *runner.Scene) context.Context {
+	if s.Bulk {
+		ctx = runner.WithBulk(ctx)
+	}
+
+	// the message was marked handled when the sprint was first committed suspended
+	if s.IncomingMsg != nil {
+		scene.IncomingMsg = &models.MsgInRef{UUID: s.IncomingMsg.UUID, ExtID: s.IncomingMsg.ExtID, Handled: true}
+	}
+	return ctx
 }
 
 func (t *ServiceResponded) Type() string {
@@ -36,11 +77,9 @@ func (t *ServiceResponded) Type() string {
 }
 
 func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mc *models.Contact) error {
-	if t.Bulk {
-		ctx = runner.WithBulk(ctx)
-	}
+	sprint := t.Sprint
 
-	log := slog.With("ctask", "service_responded", "contact_id", mc.ID(), "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID)
+	log := slog.With("ctask", "service_responded", "contact_id", mc.ID(), "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID, "sprint_uuid", sprint.UUID)
 
 	// the session may have been interrupted or expired while its request was being made, which leaves nothing to continue
 	session, err := models.GetContactSessionIfActive(ctx, rt, mc, t.SessionUUID)
@@ -65,6 +104,7 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 	}
 
 	scene := runner.NewScene(mc, contact)
+	ctx = sprint.restore(ctx, scene)
 
 	// a call needs its flow's next instructions in the same request, so voice sessions make their requests inline,
 	// and one suspended here would never end, so it's failed
@@ -80,6 +120,11 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 			return nil
 		}
 		return fmt.Errorf("error continuing session with service response: %w", err)
+	}
+
+	// the engine continues the sprint the request was made in, so another would mean the state restored isn't its own
+	if scene.SprintUUID() != sprint.UUID {
+		log.Error("service response continued a different sprint", "continued_sprint_uuid", scene.SprintUUID())
 	}
 
 	return scene.Commit(ctx, rt, oa)
