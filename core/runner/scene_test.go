@@ -917,3 +917,38 @@ func assertFlowResultCounts(t *testing.T, rt *runtime.Runtime, flowID models.Flo
 
 	assert.Equal(t, expected, actual)
 }
+
+func TestInterruptOnlyOnce(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+
+	testFlows := testdb.ImportFlows(t, rt, testdb.Org1, "testdata/session_test_flows.json")
+	flow := testFlows[0]
+
+	oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshFlows)
+	require.NoError(t, err)
+
+	trig := triggers.NewBuilder(flow.Reference()).Manual().Build()
+	waiting := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Bob}, trig)[0]
+
+	scenes, err := runner.CreateScenes(ctx, rt, oa, []models.ContactID{testdb.Bob.ID}, nil)
+	require.NoError(t, err)
+	scene := scenes[0]
+
+	// e.g. a message whose waiting session's flow is gone, which then matches a trigger for an interrupting flow
+	require.NoError(t, scene.InterruptWaiting(ctx, rt, oa, flows.SessionStatusFailed))
+	require.NoError(t, scene.StartSession(ctx, rt, oa, trig, true))
+
+	var runsEnded []*events.RunEnded
+	for _, e := range scene.Events() {
+		if re, ok := e.(*events.RunEnded); ok && re.RunUUID == waiting.Session.Runs()[0].UUID() {
+			runsEnded = append(runsEnded, re)
+		}
+	}
+	if assert.Len(t, runsEnded, 1) {
+		assert.Equal(t, core.RunStatusFailed, runsEnded[0].Status)
+	}
+
+	require.NoError(t, scene.Commit(ctx, rt, oa))
+
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, waiting.SessionUUID()).Returns("F")
+}

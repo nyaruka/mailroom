@@ -48,6 +48,9 @@ type Scene struct {
 	PriorRunStatuses    map[core.RunUUID]core.RunStatus
 	OutgoingMsgs        []*models.MsgOut
 
+	// whether the contact's waiting session has been interrupted, since DBContact still references it afterwards
+	interrupted bool
+
 	preCommits    map[PreCommitHook][]any
 	postCommits   map[PostCommitHook][]any
 	rawEvents     []events.Event
@@ -521,8 +524,11 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 			// rolled-back bulk attempt's first - otherwise we'd publish a notification whose row no longer exists
 			scene.notifications = nil
 
+			// a failing scene mustn't stop the others committing, or the post-commit work of those already committed
 			if err := ExecutePreCommitHooks(ctx, rt, tx, oa, []*Scene{scene}); err != nil {
-				return fmt.Errorf("error applying scene pre commit hooks: %w", err)
+				tx.Rollback()
+				slog.Error("error applying scene pre commit hooks", "error", err, "contact", scene.ContactUUID())
+				continue
 			}
 
 			if err := tx.Commit(); err != nil {
@@ -532,6 +538,11 @@ func BulkCommit(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, 
 			}
 
 			committed = append(committed, scene)
+		}
+
+		// only an error if nothing committed, since callers retrying would otherwise redo the committed scenes
+		if len(committed) == 0 {
+			return fmt.Errorf("error committing scenes: %w", err)
 		}
 	}
 

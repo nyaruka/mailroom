@@ -24,7 +24,7 @@ func (h *updateCallStatus) Execute(ctx context.Context, rt *runtime.Runtime, tx 
 		if status == models.CallStatusInProgress {
 			session := scene.Session
 
-			if err := scene.DBCall.SetInProgress(ctx, rt.DB, session.UUID(), session.CreatedOn()); err != nil {
+			if err := scene.DBCall.SetInProgress(ctx, tx, session.UUID(), session.CreatedOn()); err != nil {
 				return fmt.Errorf("error updating call to in progress: %w", err)
 			}
 		} else {

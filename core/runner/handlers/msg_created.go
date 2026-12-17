@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/goflow/core/events"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
@@ -51,8 +52,14 @@ func handleMsgCreated(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAs
 		return fmt.Errorf("error creating outgoing message to %s: %w", event.Msg.URN(), err)
 	}
 
+	// a URN added during the sprint has no id yet, so it's created or claimed when the message is inserted
+	var newURN urns.URN
+	if msg.ContactURNID() == models.NilURNID {
+		newURN = event.Msg.URN()
+	}
+
 	// commit this message in the transaction
-	scene.AttachPreCommitHook(hooks.InsertMessages, hooks.MsgAndURN{Msg: msg.Msg, URN: event.Msg.URN()})
+	scene.AttachPreCommitHook(hooks.InsertMessages, hooks.MsgAndURN{Msg: msg.Msg, URN: newURN})
 	if amounts := models.MsgTallies([]*models.Msg{msg.Msg}); len(amounts) > 0 {
 		scene.AttachPostCommitHook(hooks.IncrementTallies, amounts)
 	}

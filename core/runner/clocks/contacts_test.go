@@ -2,6 +2,7 @@ package clocks_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
 	"github.com/nyaruka/vkutil/assertvk"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLockContacts(t *testing.T) {
@@ -73,4 +75,29 @@ func TestLockContacts(t *testing.T) {
 
 	// since we errored, any locks we grabbed before the error, should have been released
 	assertvk.NotExists(t, vc, "lock:c:1:101")
+}
+
+func TestUnlockReleasesAllDespiteErrors(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+	vc := rt.VK.Get()
+	defer vc.Close()
+
+	oa := testdb.Org1.Load(t, rt)
+
+	ids := []models.ContactID{101, 102, 103, 104, 105, 106, 107, 108, 109, 110}
+	locks, _, err := clocks.TryToLock(ctx, rt, oa, ids, time.Second)
+	require.NoError(t, err)
+
+	// make releasing contact 101's lock fail by giving its key the wrong type
+	_, err = vc.Do("DEL", "lock:c:1:101")
+	require.NoError(t, err)
+	_, err = vc.Do("HSET", "lock:c:1:101", "foo", "bar")
+	require.NoError(t, err)
+
+	err = clocks.Unlock(ctx, rt, oa, locks)
+	assert.ErrorContains(t, err, "error releasing lock for contact 101")
+
+	for _, id := range ids[1:] {
+		assertvk.NotExists(t, vc, fmt.Sprintf("lock:c:1:%d", id))
+	}
 }

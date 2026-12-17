@@ -412,5 +412,34 @@
                 "text": "Hi there"
             }
         ]
+    },
+    {
+        "label": "#2 last seen changes",
+        "modifiers": {
+            "b699a406-7e44-49be-9f01-1a82893e8a10": [
+                {
+                    "type": "seen",
+                    "seen_on": "2030-01-01T12:00:00Z"
+                }
+            ]
+        },
+        "events": {},
+        "db_assertions": [
+            {
+                "label": "last seen based point is scheduled",
+                "query": "SELECT scope FROM contacts_contactfire WHERE contact_id = 10001 AND fire_type = 'C'",
+                "set": [
+                    "10000:1",
+                    "10001:1",
+                    "10002:1",
+                    "30000:1",
+                    "30001:1"
+                ]
+            },
+            {
+                "query": "SELECT fire_on = '2030-01-03T12:00:00Z' FROM contacts_contactfire WHERE contact_id = 10001 AND scope = '30001:1'",
+                "returns": true
+            }
+        ]
     }
 ]
