@@ -23,7 +23,6 @@ import (
 type SessionStatus string
 
 const (
-	SessionStatusActive      SessionStatus = "A" // suspended, as stored before suspended had a status of its own
 	SessionStatusSuspended   SessionStatus = "S" // suspended mid-sprint at a service request
 	SessionStatusWaiting     SessionStatus = "W"
 	SessionStatusCompleted   SessionStatus = "C"
@@ -39,11 +38,6 @@ var sessionStatusMap = map[flows.SessionStatus]SessionStatus{
 	flows.SessionStatusFailed:      SessionStatusFailed,
 	flows.SessionStatusInterrupted: SessionStatusInterrupted,
 	flows.SessionStatusExpired:     SessionStatusExpired,
-}
-
-// IsSuspended returns whether this is the status of a session suspended at a service request
-func (s SessionStatus) IsSuspended() bool {
-	return s == SessionStatusSuspended || s == SessionStatusActive
 }
 
 // Session is the mailroom type for a FlowSession
@@ -234,14 +228,14 @@ func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgA
 
 // GetContactSuspendedSession returns the session the passed in contact is in if it's suspended at a service request.
 func GetContactSuspendedSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
-	return getContactSession(ctx, rt, mc, SessionStatus.IsSuspended)
+	return getContactSession(ctx, rt, mc, func(s SessionStatus) bool { return s == SessionStatusSuspended })
 }
 
 // GetContactSessionIfSuspended returns the given session of the passed in contact if it's suspended at a service
 // request
 func GetContactSessionIfSuspended(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID) (*Session, error) {
 	session, err := getSession(ctx, rt, uuid)
-	if err != nil || session == nil || session.ContactUUID != mc.UUID() || !session.Status.IsSuspended() {
+	if err != nil || session == nil || session.ContactUUID != mc.UUID() || session.Status != SessionStatusSuspended {
 		return nil, err
 	}
 	return session, nil
@@ -312,7 +306,7 @@ func getSession(ctx context.Context, rt *runtime.Runtime, uuid core.SessionUUID)
 const sqlInterruptSessions = `
 UPDATE flows_flowsession s
    SET status = $2, ended_on = NOW(), suspended_on = NULL, current_flow_uuid = NULL
-  FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('A', 'S', 'W') FOR UPDATE) o
+  FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('S', 'W') FOR UPDATE) o
  WHERE s.uuid = o.uuid
 RETURNING s.uuid, o.status`
 
@@ -363,7 +357,7 @@ func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, st
 		if err := rows.Scan(&sessionUUID, &oldStatus); err != nil {
 			return nil, nil, fmt.Errorf("error scanning exited session: %w", err)
 		}
-		if oldStatus.IsSuspended() {
+		if oldStatus == SessionStatusSuspended {
 			suspended[bySession[sessionUUID]] = true
 		}
 	}

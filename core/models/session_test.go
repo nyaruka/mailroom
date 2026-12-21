@@ -251,15 +251,6 @@ func TestGetContactSessionIfSuspended(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Nil(t, session)
 
-	// a session stored as active, as suspended sessions were before they had a status of their own, is suspended
-	legacyUUID := testdb.InsertFlowSession(t, rt, testdb.Cat, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
-	cat, _, _ := testdb.Cat.Load(t, rt, oa)
-	session, err = models.GetContactSessionIfSuspended(ctx, rt, cat, legacyUUID)
-	assert.NoError(t, err)
-	if assert.NotNil(t, session) {
-		assert.Equal(t, models.SessionStatusActive, session.Status)
-	}
-
 	// or doesn't exist
 	session, err = models.GetContactSessionIfSuspended(ctx, rt, ann, "f3d0d6f6-9c4c-4a3e-8f0e-6d5b1a2c3d4e")
 	assert.NoError(t, err)
