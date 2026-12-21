@@ -1,3 +1,8 @@
+## v26.3.208 (2026-12-21)
+ * Store sessions suspended at a service request as suspended
+ * Update to goflow v0.310.0 and load agents into org assets
+ * Don't load agents whose LLM has been deleted
+
 ## v26.3.207 (2026-12-17)
  * Carry sprint state across async service requests
  * Report contacts whose changes rolled back as skipped, and as import errors
