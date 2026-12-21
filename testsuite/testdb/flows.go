@@ -100,7 +100,7 @@ func InsertFlowSession(t *testing.T, rt *runtime.Runtime, contact *Contact, sess
 	uuid := core.NewSessionUUID()
 
 	var endedOn *time.Time
-	if status != models.SessionStatusWaiting && status != models.SessionStatusActive {
+	if status != models.SessionStatusWaiting && !status.IsSuspended() {
 		endedOn = &now
 	}
 

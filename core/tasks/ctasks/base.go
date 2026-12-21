@@ -178,7 +178,7 @@ func isSuspended(ctx context.Context, rt *runtime.Runtime, contact *models.Conta
 	if err != nil {
 		return false, nil, fmt.Errorf("error checking status of contact's session: %w", err)
 	}
-	return status == models.SessionStatusActive, suspendedOn, nil
+	return status.IsSuspended(), suspendedOn, nil
 }
 
 // Respond handles the given response to a service request for the contact

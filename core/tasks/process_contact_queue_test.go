@@ -177,7 +177,7 @@ func TestProcessContactQueueParksWhileSuspended(t *testing.T) {
 	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
 	assert.Equal(t, 2, contactQueueSize())
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("S")
 
 	// the response is handled first, taking the session on to its wait, and then the parked events
 	pending := pendingRequest(t, rt, oa, testdb.Ann)
@@ -224,7 +224,7 @@ func testProcessContactQueueAbandonsLostRequest(t *testing.T, withoutTime bool) 
 		NewContact: false,
 	})
 	assert.Equal(t, map[string]int{"process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT status FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).Returns("A")
 
 	// but once it's waited too long, the next time the queue is woken, e.g. by a new event, the request is abandoned so
@@ -279,7 +279,7 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 	_, rt := testsuite.Runtime(t)
 
 	// a session whose output can't be read, so that continuing it errors
-	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusSuspended, nil, testdb.Favorites)
 	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
 
@@ -295,7 +295,7 @@ func TestProcessContactQueueFailsSessionOnResponseErrors(t *testing.T) {
 func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
 	_, rt := testsuite.Runtime(t)
 
-	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusSuspended, nil, testdb.Favorites)
 	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
 
@@ -311,7 +311,7 @@ func TestProcessContactQueueRetriesFailingSession(t *testing.T) {
 	// the response is tried three times, then failing its session is tried three times before it's given up on
 	assert.Equal(t, map[string]int{"process_contact_queue": 5}, testsuite.FlushTasks(t, rt))
 	assert.Equal(t, 3, failures)
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("S")
 }
 
 func TestProcessContactQueueFailsSessionOnResponsePanics(t *testing.T) {
@@ -320,7 +320,7 @@ func TestProcessContactQueueFailsSessionOnResponsePanics(t *testing.T) {
 	vc := rt.VK.Get()
 	defer vc.Close()
 
-	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeMessaging, models.SessionStatusSuspended, nil, testdb.Favorites)
 	testdb.InsertFlowRun(t, rt, testdb.Org1, sessionUUID, testdb.Bob, testdb.Favorites, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, sessionUUID, testdb.Favorites.UUID)
 

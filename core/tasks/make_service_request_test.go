@@ -62,7 +62,7 @@ func TestMakeServiceRequest(t *testing.T) {
 	// queued as a task, the request is made and its response continues the session to its next request
 	require.NoError(t, tasks.Queue(ctx, rt, rt.Queues.Realtime, testdb.Org1.ID, newTask(first), false))
 	assert.Equal(t, map[string]int{"make_service_request": 1, "process_contact_queue": 1}, testsuite.FlushTasks(t, rt, "realtime"))
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, sessionUUID).Returns("S")
 
 	second := pendingRequest(t, rt, oa, testdb.Ann)
 	assert.NotEqual(t, first.UUID, second.UUID)
@@ -90,7 +90,7 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
 	require.NoError(t, err)
 
-	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Ann, models.FlowTypeMessaging, models.SessionStatusActive, nil, testdb.Favorites)
+	sessionUUID := testdb.InsertFlowSession(t, rt, testdb.Ann, models.FlowTypeMessaging, models.SessionStatusSuspended, nil, testdb.Favorites)
 
 	request := requests.NewModelGenerate(assets.NewModelReference(testdb.TestLLM.UUID, "Test"), "Reverse", "Hello", 100)
 	task := &tasks.MakeServiceRequest{
@@ -142,7 +142,7 @@ func TestMakeServiceRequestResponds(t *testing.T) {
 // returns the request the given contact's session is suspended at
 func pendingRequest(t *testing.T, rt *runtime.Runtime, oa *models.OrgAssets, c *testdb.Contact) *flows.PendingRequest {
 	mc, _, _ := c.Load(t, rt, oa)
-	session, err := models.GetContactActiveSession(t.Context(), rt, oa, mc)
+	session, err := models.GetContactSuspendedSession(t.Context(), rt, oa, mc)
 	require.NoError(t, err)
 	require.NotNil(t, session)
 	contact, err := mc.EngineContact(oa)
@@ -206,7 +206,7 @@ func TestAsyncServiceRequests(t *testing.T) {
 	scenes := testsuite.StartSessions(t, rt, oa, []*testdb.Contact{testdb.Cat}, triggers.NewBuilder(flow.Reference()).Manual().Build())
 	catSession := scenes[0].SessionUUID()
 
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("S")
 	assert.Equal(t, 1, queuedRequests(1))
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Cat.ID).Returns(0)
 
@@ -216,7 +216,7 @@ func TestAsyncServiceRequests(t *testing.T) {
 
 	// resumed, it makes its two remaining requests the same way, and ends as it would with them made inline
 	testsuite.ResumeSession(t, rt, oa, testdb.Cat, "hello")
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("S")
 
 	assert.Equal(t, map[string]int{"make_service_request": 2, "process_contact_queue": 2}, testsuite.FlushTasks(t, rt))
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, catSession).Returns("C")
