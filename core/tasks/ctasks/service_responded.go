@@ -82,7 +82,7 @@ func (t *ServiceResponded) Perform(ctx context.Context, rt *runtime.Runtime, oa 
 	log := slog.With("ctask", "service_responded", "contact_id", mc.ID(), "session_uuid", t.SessionUUID, "request_uuid", t.RequestUUID, "sprint_uuid", sprint.UUID)
 
 	// the session may have been interrupted or expired while its request was being made, which leaves nothing to continue
-	session, err := models.GetContactSessionIfActive(ctx, rt, mc, t.SessionUUID)
+	session, err := models.GetContactSessionIfSuspended(ctx, rt, mc, t.SessionUUID)
 	if err != nil {
 		return fmt.Errorf("error loading session %s: %w", t.SessionUUID, err)
 	}
@@ -145,9 +145,9 @@ func FailServiceSession(ctx context.Context, rt *runtime.Runtime, oa *models.Org
 		return nil
 	}
 
-	session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+	session, err := models.GetContactSuspendedSession(ctx, rt, oa, mc)
 	if err != nil {
-		return fmt.Errorf("error loading active session for contact %s: %w", mc.UUID(), err)
+		return fmt.Errorf("error loading suspended session for contact %s: %w", mc.UUID(), err)
 	}
 	if session == nil {
 		return nil
@@ -164,9 +164,9 @@ func FailServiceSession(ctx context.Context, rt *runtime.Runtime, oa *models.Org
 // abandons the request the contact's session is suspended at, continuing it with an error response, because the
 // response has been waited on so long that it's assumed lost
 func abandonServiceRequest(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, mc *models.Contact) error {
-	session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+	session, err := models.GetContactSuspendedSession(ctx, rt, oa, mc)
 	if err != nil {
-		return fmt.Errorf("error loading active session for contact %s: %w", mc.UUID(), err)
+		return fmt.Errorf("error loading suspended session for contact %s: %w", mc.UUID(), err)
 	}
 	if session == nil {
 		return nil

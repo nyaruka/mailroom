@@ -23,7 +23,7 @@ import (
 type SessionStatus string
 
 const (
-	SessionStatusActive      SessionStatus = "A" // suspended mid-sprint at a service request
+	SessionStatusSuspended   SessionStatus = "S" // suspended mid-sprint at a service request
 	SessionStatusWaiting     SessionStatus = "W"
 	SessionStatusCompleted   SessionStatus = "C"
 	SessionStatusExpired     SessionStatus = "X"
@@ -32,7 +32,7 @@ const (
 )
 
 var sessionStatusMap = map[flows.SessionStatus]SessionStatus{
-	flows.SessionStatusActive:      SessionStatusActive,
+	flows.SessionStatusSuspended:   SessionStatusSuspended,
 	flows.SessionStatusWaiting:     SessionStatusWaiting,
 	flows.SessionStatusCompleted:   SessionStatusCompleted,
 	flows.SessionStatusFailed:      SessionStatusFailed,
@@ -83,7 +83,7 @@ func (s *Session) setTimes() {
 
 	switch s.Status {
 	case SessionStatusWaiting:
-	case SessionStatusActive:
+	case SessionStatusSuspended:
 		s.SuspendedOn = &now
 	default:
 		s.EndedOn = &now
@@ -102,7 +102,7 @@ func CurrentRun(fs flows.Session) flows.Run {
 				break
 			}
 		}
-	case flows.SessionStatusActive:
+	case flows.SessionStatusSuspended:
 		// runs are in the order they were started, so the last active one is the innermost
 		for _, r := range fs.Runs() {
 			if r.Status() == core.RunStatusActive {
@@ -223,25 +223,26 @@ func GetSessionStatus(ctx context.Context, db DBorTx, uuid core.SessionUUID) (Se
 
 // GetContactWaitingSession returns the waiting session for the passed in contact if any.
 func GetContactWaitingSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
-	return getContactSession(ctx, rt, mc, SessionStatusWaiting)
+	return getContactSession(ctx, rt, mc, func(s SessionStatus) bool { return s == SessionStatusWaiting })
 }
 
-// GetContactActiveSession returns the session the passed in contact is in if it's suspended at a service request.
-func GetContactActiveSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
-	return getContactSession(ctx, rt, mc, SessionStatusActive)
+// GetContactSuspendedSession returns the session the passed in contact is in if it's suspended at a service request.
+func GetContactSuspendedSession(ctx context.Context, rt *runtime.Runtime, oa *OrgAssets, mc *Contact) (*Session, error) {
+	return getContactSession(ctx, rt, mc, func(s SessionStatus) bool { return s == SessionStatusSuspended })
 }
 
-// GetContactSessionIfActive returns the given session of the passed in contact if it's suspended at a service request
-func GetContactSessionIfActive(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID) (*Session, error) {
+// GetContactSessionIfSuspended returns the given session of the passed in contact if it's suspended at a service
+// request
+func GetContactSessionIfSuspended(ctx context.Context, rt *runtime.Runtime, mc *Contact, uuid core.SessionUUID) (*Session, error) {
 	session, err := getSession(ctx, rt, uuid)
-	if err != nil || session == nil || session.ContactUUID != mc.UUID() || session.Status != SessionStatusActive {
+	if err != nil || session == nil || session.ContactUUID != mc.UUID() || session.Status != SessionStatusSuspended {
 		return nil, err
 	}
 	return session, nil
 }
 
-// gets the contact's current session if it has the given status
-func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, status SessionStatus) (*Session, error) {
+// gets the contact's current session if its status is one the given function accepts
+func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, accepts func(SessionStatus) bool) (*Session, error) {
 	uuid := mc.CurrentSessionUUID()
 	if uuid == "" {
 		return nil, nil
@@ -261,7 +262,7 @@ func getContactSession(ctx context.Context, rt *runtime.Runtime, mc *Contact, st
 		slog.Error("session is not a session of the contact", "session", uuid, "contact", mc.UUID())
 		return nil, nil
 	}
-	if session.Status != status {
+	if !accepts(session.Status) {
 		return nil, nil
 	}
 
@@ -305,7 +306,7 @@ func getSession(ctx context.Context, rt *runtime.Runtime, uuid core.SessionUUID)
 const sqlInterruptSessions = `
 UPDATE flows_flowsession s
    SET status = $2, ended_on = NOW(), suspended_on = NULL, current_flow_uuid = NULL
-  FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('A', 'W') FOR UPDATE) o
+  FROM (SELECT uuid, status FROM flows_flowsession WHERE uuid = ANY($1) AND status IN ('S', 'W') FOR UPDATE) o
  WHERE s.uuid = o.uuid
 RETURNING s.uuid, o.status`
 
@@ -322,10 +323,10 @@ UPDATE contacts_contact
    SET current_session_uuid = NULL, current_flow_uuid = NULL
  WHERE id = ANY($1) AND current_session_uuid = ANY($2)`
 
-// InterruptContacts interrupts the waiting or active sessions for the given contacts. It's on the caller to only call
+// InterruptContacts interrupts the waiting or suspended sessions for the given contacts. It's on the caller to only call
 // this for contacts that have such sessions and to ensure they are batched appropriately. Returns by contact the tally amounts
 // which remove the exited runs from the nodes they were at and move them to their new status, to be incremented once the
-// transaction is committed, and the contacts whose sessions were active, i.e. suspended at a service request.
+// transaction is committed, and the contacts whose sessions were suspended at a service request.
 func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, status flows.SessionStatus) (map[ContactID]map[string]int64, map[ContactID]bool, error) {
 	dbStatus := sessionStatusMap[status]
 	runStatus := RunStatus(dbStatus) // session status codes are subset of run status codes
@@ -356,7 +357,7 @@ func InterruptContacts(ctx context.Context, tx *sqlx.Tx, contacts []*Contact, st
 		if err := rows.Scan(&sessionUUID, &oldStatus); err != nil {
 			return nil, nil, fmt.Errorf("error scanning exited session: %w", err)
 		}
-		if oldStatus == SessionStatusActive {
+		if oldStatus == SessionStatusSuspended {
 			suspended[bySession[sessionUUID]] = true
 		}
 	}

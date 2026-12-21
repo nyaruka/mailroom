@@ -61,7 +61,7 @@ func (t *MakeServiceRequest) Perform(ctx context.Context, rt *runtime.Runtime, o
 	status, _, err := models.GetSessionStatus(ctx, rt.DB, t.SessionUUID)
 	if err != nil {
 		slog.Error("error checking status of session before service request", "session_uuid", t.SessionUUID, "error", err)
-	} else if status != models.SessionStatusActive {
+	} else if status != models.SessionStatusSuspended {
 		slog.Debug("skipping service request as session is no longer suspended", "session_uuid", t.SessionUUID)
 		return nil
 	}

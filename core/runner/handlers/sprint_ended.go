@@ -86,7 +86,7 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 
 	// a session suspended at a service request is still the contact's current session, but its sprint hasn't ended
 	sessionIsWaiting := scene.Session.Status() == flows.SessionStatusWaiting
-	sessionIsActive := scene.Session.Status() == flows.SessionStatusActive
+	sessionIsSuspended := scene.Session.Status() == flows.SessionStatusSuspended
 	currentFlowChanged := false
 
 	// get flow that contact is now waiting in, or suspended in
@@ -98,7 +98,7 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 	// if we're in a flow type that can wait, then contact current flow has potentially changed
 	if scene.Session.Type() != flows.FlowTypeMessagingBackground {
 		var waitingSessionUUID core.SessionUUID
-		if sessionIsWaiting || sessionIsActive {
+		if sessionIsWaiting || sessionIsSuspended {
 			waitingSessionUUID = scene.Session.UUID()
 		}
 
@@ -129,11 +129,11 @@ func handleSprintEnded(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 		scene.AttachPostCommitHook(hooks.IndexContacts, event)
 	}
 
-	if sessionIsActive {
+	if sessionIsSuspended {
 		scene.AttachPostCommitHook(hooks.QueueServiceRequests, scene.Session.PendingRequest())
 	}
 
-	if scene.DBCall != nil && !sessionIsActive {
+	if scene.DBCall != nil && !sessionIsSuspended {
 		if !sessionIsWaiting {
 			scene.AttachPreCommitHook(hooks.UpdateCallStatus, models.CallStatusCompleted)
 		} else if scene.Sprint.IsInitial() {
@@ -162,7 +162,7 @@ func sprintFires(oa *models.OrgAssets, scene *runner.Scene) ([]*models.ContactFi
 	initial := scene.Sprint.IsInitial()
 
 	switch scene.Session.Status() {
-	case flows.SessionStatusActive:
+	case flows.SessionStatusSuspended:
 		// the sprint carries on once its service request is responded to, so the only fires done with are those of the
 		// wait it was resumed from, if any. A new session gets its expiration now rather than at its first wait, so that
 		// it ends even if its response is lost.

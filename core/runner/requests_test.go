@@ -145,7 +145,7 @@ func TestCommitSuspended(t *testing.T) {
 	annSession := scenes[0].SessionUUID()
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended, suspended_on > NOW() - INTERVAL '1 minute' AS suspended, current_flow_uuid::text FROM flows_flowsession WHERE uuid = $1`, annSession).
-		Columns(map[string]any{"status": "A", "not_ended": true, "suspended": true, "current_flow_uuid": string(flow.UUID)})
+		Columns(map[string]any{"status": "S", "not_ended": true, "suspended": true, "current_flow_uuid": string(flow.UUID)})
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowrun WHERE session_uuid = $1`, annSession).Returns("A")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid::text, current_flow_uuid::text FROM contacts_contact WHERE id = $1`, testdb.Ann.ID).
 		Columns(map[string]any{"current_session_uuid": string(annSession), "current_flow_uuid": string(flow.UUID)})
@@ -173,7 +173,7 @@ func TestCommitSuspended(t *testing.T) {
 	testsuite.ResumeSession(t, rt, oa, testdb.Bob, "hello")
 
 	assertdb.Query(t, rt.DB, `SELECT status, ended_on IS NULL AS not_ended, suspended_on IS NOT NULL AS suspended FROM flows_flowsession WHERE uuid = $1`, bobSession).
-		Columns(map[string]any{"status": "A", "not_ended": true, "suspended": true})
+		Columns(map[string]any{"status": "S", "not_ended": true, "suspended": true})
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid::text FROM contacts_contact WHERE id = $1`, testdb.Bob.ID).Returns(string(bobSession))
 	assertdb.Query(t, rt.DB, `SELECT string_agg(fire_type, '' ORDER BY fire_type) FROM contacts_contactfire WHERE contact_id = $1`, testdb.Bob.ID).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM msgs_msg WHERE contact_id = $1 AND direction = 'O'`, testdb.Bob.ID).Returns(1)

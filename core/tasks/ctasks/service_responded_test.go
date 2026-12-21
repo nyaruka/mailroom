@@ -37,7 +37,7 @@ func TestServiceResponded(t *testing.T) {
 	// gets the request Ann's session is suspended at, and its response
 	pendingRequest := func() (*flows.PendingRequest, []byte) {
 		mc, _, _ := testdb.Ann.Load(t, rt, oa)
-		session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+		session, err := models.GetContactSuspendedSession(ctx, rt, oa, mc)
 		require.NoError(t, err)
 		require.NotNil(t, session)
 		contact, err := mc.EngineContact(oa)
@@ -65,19 +65,19 @@ func TestServiceResponded(t *testing.T) {
 
 	// a response to another request is dropped
 	respond("0199e5b2-1d1f-7ad0-8d8d-ec5cc4a5d2a5", firstResponse)
-	assertSession(models.SessionStatusActive)
+	assertSession(models.SessionStatusSuspended)
 	second, _ := pendingRequest()
 	assert.Equal(t, first.UUID, second.UUID)
 
 	// the response continues the session, which is suspended again at its next request
 	respond(first.UUID, firstResponse)
-	assertSession(models.SessionStatusActive)
+	assertSession(models.SessionStatusSuspended)
 	second, secondResponse := pendingRequest()
 	assert.NotEqual(t, first.UUID, second.UUID)
 
 	// a repeat of a response is dropped
 	respond(first.UUID, firstResponse)
-	assertSession(models.SessionStatusActive)
+	assertSession(models.SessionStatusSuspended)
 
 	// with requests made inline again, the last response takes the session on to its wait
 	restore()
@@ -110,7 +110,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 
 	for i, c := range []*testdb.Contact{testdb.Bob, testdb.Cat, testdb.Dan} {
 		mc, _, _ := c.Load(t, rt, oa)
-		session, err := models.GetContactActiveSession(ctx, rt, oa, mc)
+		session, err := models.GetContactSuspendedSession(ctx, rt, oa, mc)
 		require.NoError(t, err)
 		contact, _ := mc.EngineContact(oa)
 		fs, err := session.EngineSession(ctx, rt, oa.SessionAssets(), oa.Env(), contact, nil)
@@ -136,7 +136,7 @@ func TestServiceRespondedUnreadable(t *testing.T) {
 	// Bob's unreadable response is a failed request, which the flow carries on from
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[0].SessionUUID()).Returns("W")
 	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[1].SessionUUID()).Returns("I")
-	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[2].SessionUUID()).Returns("A")
+	assertdb.Query(t, rt.DB, `SELECT status FROM flows_flowsession WHERE uuid = $1`, scenes[2].SessionUUID()).Returns("S")
 	assertdb.Query(t, rt.DB, `SELECT current_session_uuid FROM contacts_contact WHERE id = $1`, testdb.Dan.ID).Returns(nil)
 }
 
@@ -157,7 +157,7 @@ func TestServiceRespondedFailsSession(t *testing.T) {
 	restore()
 
 	// a voice session should never be suspended here, but if one is, it's failed rather than left to never end
-	voiceSession := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeVoice, models.SessionStatusActive, nil, testdb.IVRFlow)
+	voiceSession := testdb.InsertFlowSession(t, rt, testdb.Bob, models.FlowTypeVoice, models.SessionStatusSuspended, nil, testdb.IVRFlow)
 	testdb.InsertFlowRun(t, rt, testdb.Org1, voiceSession, testdb.Bob, testdb.IVRFlow, models.RunStatusActive, "")
 	rt.DB.MustExec(`UPDATE contacts_contact SET current_session_uuid = $2, current_flow_uuid = $3 WHERE id = $1`, testdb.Bob.ID, voiceSession, testdb.IVRFlow.UUID)
 
