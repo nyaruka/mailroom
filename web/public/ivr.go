@@ -90,7 +90,11 @@ func newIVRHandler(handler ivrHandlerFn, logType svclogs.Type) web.Handler {
 
 		call, rerr := handler(ctx, rt, oa, ch, svc, r, recorder.ResponseWriter)
 		if call != nil {
-			if err := call.AttachLog(ctx, rt.DB, clog); err != nil {
+			// A provider disconnect should not prevent linking the recorded callback to its call.
+			logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			err := call.AttachLog(logCtx, rt.DB, clog)
+			cancel()
+			if err != nil {
 				slog.Error("error attaching ivr channel log", "error", err, "http_request", loggable(r, svc.RedactValues(ch)))
 			}
 		}

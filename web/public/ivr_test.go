@@ -1,12 +1,15 @@
 package public_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/nyaruka/gocommon/svclogs"
 	"github.com/nyaruka/goflow/test"
+	"github.com/nyaruka/mailroom/v26/core/ivr"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner/clocks"
 	_ "github.com/nyaruka/mailroom/v26/core/runner/handlers"
@@ -393,4 +397,33 @@ func TestIVRCallbackForOtherChannel(t *testing.T) {
 
 	assert.Equal(t, 500, resp.StatusCode)
 	assertdb.Query(t, rt.DB, `SELECT status FROM ivr_call WHERE id = $1`, call.ID).Returns("I")
+}
+
+func TestIVRLogAfterDisconnect(t *testing.T) {
+	ctx, rt := testsuite.Runtime(t)
+	prev := twiml.IgnoreSignatures
+	twiml.IgnoreSignatures = true
+	defer func() { twiml.IgnoreSignatures = prev }()
+
+	ch := testdb.TwilioChannel
+	row := testdb.InsertCall(t, rt, testdb.Org1, ch, testdb.Ann)
+	call, err := models.GetCallByUUID(ctx, rt.DB, testdb.Org1.ID, row.UUID)
+	require.NoError(t, err)
+
+	reqCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	url := fmt.Sprintf("https://mailroom.io/mr/ivr/c/%s/handle", ch.UUID)
+	req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, url, nil)
+	req.SetPathValue("uuid", string(ch.UUID))
+	callbackErr := errors.New("callback failed")
+	handler := public.NewIVRHandler(func(ctx context.Context, _ *runtime.Runtime, _ *models.OrgAssets,
+		_ *models.Channel, _ ivr.Service, _ *http.Request, w http.ResponseWriter) (*models.Call, error) {
+		w.WriteHeader(http.StatusBadRequest)
+		cancel()
+		assert.ErrorIs(t, ctx.Err(), context.Canceled)
+		return call, callbackErr
+	}, models.ChannelLogTypeIVRCallback)
+
+	require.ErrorIs(t, handler(reqCtx, rt, req, httptest.NewRecorder()), callbackErr)
+	require.Len(t, getCallLogs(t, rt, ch), 1)
 }
