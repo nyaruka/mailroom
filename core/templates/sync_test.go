@@ -27,12 +27,14 @@ const testChannelType = models.ChannelType("TST")
 
 // a service which returns whatever it's been told to
 type testService struct {
+	calls        int
 	translations []*templates.Translation
 	invalid      []*templates.InvalidTemplateError
 	err          error
 }
 
 func (s *testService) FetchTemplates(ctx context.Context, clog *models.ChannelLog) (*templates.Fetched, error) {
+	s.calls++
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -262,4 +264,56 @@ func TestSyncChannelConcurrentTemplateCreation(t *testing.T) {
 	assert.NoError(t, <-done)
 	assertdb.Query(t, rt.DB, `SELECT count(*) FROM templates_templatetranslation tr JOIN templates_template t ON t.id = tr.template_id
 		WHERE t.uuid = '7e2c1a8f-3a7b-4d0e-9d5a-1c6c2b7f1e00' AND tr.channel_id = $1`, ch.ID).Returns(1)
+}
+
+func TestSyncChannelRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, timing, code string
+		failures, attempts int
+	}{
+		{"commit", "DEFERRABLE INITIALLY DEFERRED", "40P01", 1, 2},
+		{"statement", "", "40P01", 1, 2},
+		{"exhausted", "", "40P01", 2, 2},
+		{"other", "", "40001", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, rt := testsuite.Runtime(t)
+			ch := testdb.InsertChannel(t, rt, testdb.Org1, testChannelType, "Test", "1234", []string{"whatsapp"}, "SR", map[string]any{})
+			oa, err := models.GetOrgAssetsWithRefresh(ctx, rt, testdb.Org1.ID, models.RefreshChannels)
+			require.NoError(t, err)
+			*svc = testService{translations: []*templates.Translation{newTranslation("retry_test", "eng", 1)}}
+			defer func() { *svc = testService{} }()
+
+			// Sequence increments survive rollback, so the retry can succeed.
+			rt.DB.MustExec(fmt.Sprintf(`
+CREATE SEQUENCE sync_attempt;
+CREATE FUNCTION fail_sync() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF nextval('sync_attempt') <= %d THEN
+        RAISE EXCEPTION 'sync failure' USING ERRCODE = '%s';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE CONSTRAINT TRIGGER fail_sync AFTER INSERT ON templates_templatetranslation
+    %s FOR EACH ROW EXECUTE FUNCTION fail_sync();`, tc.failures, tc.code, tc.timing))
+
+			n, err := templates.SyncChannel(ctx, rt, oa.ChannelByID(ch.ID))
+			expected := 1
+			if tc.failures == tc.attempts {
+				require.ErrorContains(t, err, "sync failure")
+				expected = 0
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, expected, n)
+			assert.Equal(t, 1, svc.calls)
+			assertdb.Query(t, rt.DB, "SELECT last_value FROM sync_attempt").Returns(tc.attempts)
+			assertdb.Query(t, rt.DB, "SELECT count(*) FROM templates_templatetranslation WHERE channel_id = $1",
+				ch.ID).Returns(expected)
+			assertdb.Query(t, rt.DB, `SELECT count(*) FROM channels_channel
+                WHERE id = $1 AND sync_state->'templates'->>'failed' = 'false'`, ch.ID).Returns(expected)
+			rt.Dynamo.Main.Flush()
+			dyntest.AssertCount(t, rt.Dynamo.Main.Client(), rt.Dynamo.Main.Table(), 1)
+		})
+	}
 }

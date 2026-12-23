@@ -89,12 +89,18 @@ func SyncChannel(ctx context.Context, rt *runtime.Runtime, channel *models.Chann
 		return 0, &FetchError{fetchErr}
 	}
 
-	numTranslations, err := recordSuccess(recordCtx, rt, channel, fetched)
-	if err != nil {
-		return 0, err
+	// PostgreSQL aborts the entire transaction on deadlock, even at commit.
+	// Retry once under the same lock and deadline using the validated fetch.
+	n, err := recordSuccess(recordCtx, rt, channel, fetched)
+	if shouldRetrySync(recordCtx, err) {
+		return recordSuccess(recordCtx, rt, channel, fetched)
 	}
+	return n, err
+}
 
-	return numTranslations, nil
+func shouldRetrySync(ctx context.Context, err error) bool {
+	var pgErr *pq.Error
+	return err != nil && ctx.Err() == nil && errors.As(err, &pgErr) && pgErr.Code == "40P01"
 }
 
 func recordSuccess(ctx context.Context, rt *runtime.Runtime, channel *models.Channel, fetched *Fetched) (int, error) {
