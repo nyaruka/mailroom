@@ -1,3 +1,8 @@
+## v26.3.209 (2026-12-23)
+ * Limit how long IVR callbacks wait for recordings to download
+ * Keep IVR callback logs linked when providers disconnect
+ * Retry template sync persistence once on PostgreSQL deadlock
+
 ## v26.3.208 (2026-12-21)
  * Store sessions suspended at a service request as suspended
  * Update to goflow v0.310.0 and load agents into org assets
