@@ -61,7 +61,7 @@ type Service interface {
 
 	ValidateRequestSignature(r *http.Request) error
 
-	DownloadMedia(url string) (*http.Response, error)
+	DownloadMedia(ctx context.Context, url string) (*http.Response, error)
 
 	URNForRequest(r *http.Request) (urns.URN, error)
 

@@ -71,7 +71,7 @@ func (s *MockIVRService) ValidateRequestSignature(r *http.Request) error {
 	return nil
 }
 
-func (s *MockIVRService) DownloadMedia(url string) (*http.Response, error) {
+func (s *MockIVRService) DownloadMedia(ctx context.Context, url string) (*http.Response, error) {
 	return nil, nil
 }
 

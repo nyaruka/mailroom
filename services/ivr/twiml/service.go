@@ -176,8 +176,8 @@ func NewService(httpClient *http.Client, accountSID string, authToken string) iv
 	}
 }
 
-func (s *service) DownloadMedia(url string) (*http.Response, error) {
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
+func (s *service) DownloadMedia(ctx context.Context, url string) (*http.Response, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	req.SetBasicAuth(s.accountSID, s.authToken)
 	return s.httpClient.Do(req)
 }

@@ -162,7 +162,7 @@ func TestDownloadMedia(t *testing.T) {
 	svc, err := NewServiceFromChannel(client, ch)
 	require.NoError(t, err)
 
-	resp, err := svc.DownloadMedia("https://api.nexmo.com/recordings/foo.wav")
+	resp, err := svc.DownloadMedia(t.Context(), "https://api.nexmo.com/recordings/foo.wav")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 

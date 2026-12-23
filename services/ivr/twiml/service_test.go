@@ -151,7 +151,7 @@ func TestDownloadMedia(t *testing.T) {
 
 	svc := twiml.NewService(client, "12345", "sesame")
 
-	resp, err := svc.DownloadMedia("https://api.twilio.com/recordings/foo.wav")
+	resp, err := svc.DownloadMedia(t.Context(), "https://api.twilio.com/recordings/foo.wav")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 

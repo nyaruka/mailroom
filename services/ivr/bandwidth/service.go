@@ -144,8 +144,8 @@ func (s *service) CheckStartRequest(r *http.Request) models.CallError {
 }
 
 // DownloadMedia implements ivr.Service.
-func (s *service) DownloadMedia(url string) (*http.Response, error) {
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
+func (s *service) DownloadMedia(ctx context.Context, url string) (*http.Response, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	req.SetBasicAuth(s.username, s.password)
 	return s.httpClient.Do(req)
 }
