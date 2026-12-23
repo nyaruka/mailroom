@@ -57,16 +57,20 @@ func buildDialResume(resume DialResume) (flows.Resume, error, error) {
 	return resumes.NewDial(events.NewDialEnded(core.NewDial(resume.Status, resume.Duration))), nil, nil
 }
 
-func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, svc Service, channel *models.Channel, urn urns.URN, call *models.Call, flow *models.Flow, resume InputResume) (*models.MsgInRef, flows.Resume, error, error) {
+func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, svc Service, channel *models.Channel, urn urns.URN, call *models.Call, flow *models.Flow, resume InputResume, mediaDeadline time.Time) (*models.MsgInRef, flows.Resume, error, error) {
 	// our msg UUID
 	msgUUID := events.NewEventUUID()
 
 	// we have an attachment, download it locally
 	if resume.Attachment != NilAttachment {
+		// also bounds reading the body, so has to outlive the retries
+		mediaCtx, cancel := context.WithDeadline(ctx, mediaDeadline)
+		defer cancel()
+
 		var err error
 		var resp *http.Response
 		for retry := 0; retry < 45; retry++ {
-			resp, err = svc.DownloadMedia(resume.Attachment.URL())
+			resp, err = svc.DownloadMedia(mediaCtx, resume.Attachment.URL())
 			if err == nil && resp.StatusCode == 200 {
 				break
 			}
@@ -79,8 +83,8 @@ func buildMsgResume(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 			}
 
 			select {
-			case <-ctx.Done():
-				return nil, nil, fmt.Errorf("error downloading attachment, ending call: %w", ctx.Err()), nil
+			case <-mediaCtx.Done():
+				return nil, nil, fmt.Errorf("error downloading attachment, ending call: %w", mediaCtx.Err()), nil
 			case <-time.After(time.Second):
 			}
 		}

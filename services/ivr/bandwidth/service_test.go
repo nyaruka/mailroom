@@ -137,7 +137,7 @@ func TestDownloadMedia(t *testing.T) {
 	svc, err := bandwidth.NewServiceFromChannel(client, ch)
 	require.NoError(t, err)
 
-	resp, err := svc.DownloadMedia("https://voice.bandwidth.com/recordings/foo.wav")
+	resp, err := svc.DownloadMedia(t.Context(), "https://voice.bandwidth.com/recordings/foo.wav")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 

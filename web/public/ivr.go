@@ -29,6 +29,10 @@ import (
 // how long an IVR request waits for the contact lock, short enough to leave time to respond before the provider gives up
 var contactLockWait = 5 * time.Second
 
+// how far into an IVR request we give up on downloading a recording, short enough to leave time to handle it and respond
+// within the server's write timeout
+const mediaWait = 20 * time.Second
+
 func init() {
 	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/handle", newIVRHandler(handleCallback, models.ChannelLogTypeIVRCallback))
 	web.InternetRoute(http.MethodPost, "/ivr/c/{uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}}/status", newIVRHandler(handleStatus, models.ChannelLogTypeIVRStatus))
@@ -90,7 +94,11 @@ func newIVRHandler(handler ivrHandlerFn, logType svclogs.Type) web.Handler {
 
 		call, rerr := handler(ctx, rt, oa, ch, svc, r, recorder.ResponseWriter)
 		if call != nil {
-			if err := call.AttachLog(ctx, rt.DB, clog); err != nil {
+			// A provider disconnect should not prevent linking the recorded callback to its call.
+			logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			err := call.AttachLog(logCtx, rt.DB, clog)
+			cancel()
+			if err != nil {
 				slog.Error("error attaching ivr channel log", "error", err, "http_request", loggable(r, svc.RedactValues(ch)))
 			}
 		}
@@ -232,6 +240,8 @@ func handleCallback(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 	ctx, cancel := context.WithTimeout(ctx, time.Second*55)
 	defer cancel()
 
+	mediaDeadline := time.Now().Add(mediaWait)
+
 	request := &ivr.CallbackParams{}
 	if err := web.DecodeAndValidateForm(request, r); err != nil {
 		return nil, fmt.Errorf("IVR callback request failed validation: %w", err)
@@ -258,13 +268,15 @@ func handleCallback(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAsse
 		return call, nil
 	}
 
-	return handleCallAction(ctx, rt, oa, ch, svc, call, request.Action, r, w)
+	return handleCallAction(ctx, rt, oa, ch, svc, call, request.Action, mediaDeadline, r, w)
 }
 
 // handleRouted handles all callbacks for services whose provider sends them to a single URL for the channel
 func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, r *http.Request, w http.ResponseWriter) (*models.Call, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second*55)
 	defer cancel()
+
+	mediaDeadline := time.Now().Add(mediaWait)
 
 	router, ok := svc.(ivr.CallbackRouter)
 	if !ok {
@@ -340,7 +352,7 @@ func handleRouted(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets
 		}
 	}
 
-	return handleCallAction(ctx, rt, oa, ch, svc, call, action, r, w)
+	return handleCallAction(ctx, rt, oa, ch, svc, call, action, mediaDeadline, r, w)
 }
 
 // isActive returns whether the given call has yet to end
@@ -427,7 +439,7 @@ func loggable(r *http.Request, redact []string) *http.Request {
 }
 
 // handleCallAction starts or resumes a call, which is done with its contact locked
-func handleCallAction(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, call *models.Call, action string, r *http.Request, w http.ResponseWriter) (*models.Call, error) {
+func handleCallAction(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, ch *models.Channel, svc ivr.Service, call *models.Call, action string, mediaDeadline time.Time, r *http.Request, w http.ResponseWriter) (*models.Call, error) {
 	mc, unlock, err := lockAndLoadContact(ctx, rt, oa, call.ContactID())
 	if err != nil {
 		return call, ivr.HandleAsFailure(ctx, rt.DB, svc, call, w, err)
@@ -476,7 +488,7 @@ func handleCallAction(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAs
 	case ivr.ActionStart:
 		err = ivr.StartCall(ctx, rt, svc, resumeURL, oa, ch, call, mc, urn, r, w)
 	case ivr.ActionResume:
-		err = ivr.ResumeCall(ctx, rt, resumeURL, svc, oa, ch, call, mc, urn, r, w)
+		err = ivr.ResumeCall(ctx, rt, resumeURL, svc, oa, ch, call, mc, urn, mediaDeadline, r, w)
 	default:
 		err = svc.WriteErrorResponse(w, fmt.Errorf("unknown action: %s", action))
 	}

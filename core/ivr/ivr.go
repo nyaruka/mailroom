@@ -320,12 +320,13 @@ func StartCall(
 	return nil
 }
 
-// ResumeCall takes care of resuming the given call
+// ResumeCall takes care of resuming the given call. A recording that we have to download from the service is given up on
+// at the media deadline, which should leave enough of the request to handle the resume and write a response.
 func ResumeCall(
 	ctx context.Context, rt *runtime.Runtime,
 	resumeURL string, svc Service,
 	oa *models.OrgAssets, channel *models.Channel, call *models.Call, mc *models.Contact, urn urns.URN,
-	r *http.Request, w http.ResponseWriter) error {
+	mediaDeadline time.Time, r *http.Request, w http.ResponseWriter) error {
 
 	// if call doesn't have an associated session then we shouldn't be here
 	if call.SessionUUID() == "" {
@@ -398,7 +399,7 @@ func ResumeCall(
 	var svcErr error
 	switch res := ivrResume.(type) {
 	case InputResume:
-		msg, resume, svcErr, err = buildMsgResume(ctx, rt, oa, svc, channel, urn, call, flow.(*models.Flow), res)
+		msg, resume, svcErr, err = buildMsgResume(ctx, rt, oa, svc, channel, urn, call, flow.(*models.Flow), res, mediaDeadline)
 
 		// TODO find a better way to model timeouts in IVR flows.. these should be timeout events not empty messages but
 		// IVR flows don't have timeout routing
