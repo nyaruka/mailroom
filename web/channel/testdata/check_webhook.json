@@ -1,0 +1,83 @@
+[
+    {
+        "label": "channel must exist",
+        "method": "POST",
+        "path": "/mi/channel/check_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 123456
+        },
+        "status": 400,
+        "response": {
+            "error": "no such channel"
+        }
+    },
+    {
+        "label": "channel type must be supported",
+        "method": "POST",
+        "path": "/mi/channel/check_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 10000
+        },
+        "status": 400,
+        "response": {
+            "error": "channel type doesn't support webhook checks"
+        }
+    },
+    {
+        "label": "provider errors are returned",
+        "method": "POST",
+        "path": "/mi/channel/check_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 30000
+        },
+        "status": 422,
+        "response": {
+            "error": "error getting webhook info: unexpected response with status 502"
+        }
+    },
+    {
+        "label": "repointed webhook is repaired",
+        "method": "POST",
+        "path": "/mi/channel/check_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 30000
+        },
+        "status": 200,
+        "response": {
+            "status": "ok",
+            "host": "",
+            "repaired": true
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
+                "returns": "ok"
+            }
+        ]
+    },
+    {
+        "label": "problems which can't be repaired are returned",
+        "method": "POST",
+        "path": "/mi/channel/check_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 30000
+        },
+        "status": 200,
+        "response": {
+            "status": "repointed",
+            "host": "example.com",
+            "repaired": false
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
+                "returns": "repointed"
+            }
+        ]
+    }
+]

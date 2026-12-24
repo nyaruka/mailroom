@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/nyaruka/gocommon/dbutil"
 	"github.com/nyaruka/gocommon/i18n"
 	"github.com/nyaruka/goflow/assets"
@@ -26,8 +27,9 @@ type ChannelType string
 
 // channel type constants
 const (
-	ChannelTypeAndroid = ChannelType("A")
-	ChannelTypeWebChat = ChannelType("WCH")
+	ChannelTypeAndroid  = ChannelType("A")
+	ChannelTypeTelegram = ChannelType("TG")
+	ChannelTypeWebChat  = ChannelType("WCH")
 )
 
 // config key constants
@@ -335,4 +337,71 @@ func UpdateChannelTemplatesSyncState(ctx context.Context, db DBorTx, channelID C
 		return fmt.Errorf("error updating channel templates sync state: %w", err)
 	}
 	return nil
+}
+
+// ChannelWebhookStatus is whether a channel's provider is sending us its messages
+type ChannelWebhookStatus string
+
+const (
+	ChannelWebhookOK           ChannelWebhookStatus = "ok"
+	ChannelWebhookRepointed    ChannelWebhookStatus = "repointed"     // set to somewhere else, or nowhere
+	ChannelWebhookInvalidToken ChannelWebhookStatus = "invalid_token" // can't be checked or set
+)
+
+// ChannelWebhookState is the outcome of the latest check of a channel's webhook, kept in its sync state
+type ChannelWebhookState struct {
+	Status ChannelWebhookStatus `json:"status"`
+	Host   string               `json:"host,omitempty"`  // where a repointed webhook now goes
+	Since  *time.Time           `json:"since,omitempty"` // when the current problem was found
+}
+
+// GetChannelWebhookState gets the webhook state of the given channel, or nil if it's never had a problem
+func GetChannelWebhookState(ctx context.Context, db DBorTx, channelID ChannelID) (*ChannelWebhookState, error) {
+	var state JSONB[*ChannelWebhookState]
+	err := db.GetContext(ctx, &state, `SELECT COALESCE(sync_state->'webhook', 'null') FROM channels_channel WHERE id = $1`, channelID)
+	if err != nil {
+		return nil, fmt.Errorf("error fetching channel webhook state: %w", err)
+	}
+	return state.V, nil
+}
+
+// UpdateChannelWebhookState records the outcome of the latest check of the given channel's webhook
+func UpdateChannelWebhookState(ctx context.Context, db DBorTx, channelID ChannelID, state *ChannelWebhookState) error {
+	_, err := db.ExecContext(ctx,
+		`UPDATE channels_channel SET sync_state = COALESCE(sync_state, '{}') || jsonb_build_object('webhook', $2::jsonb) WHERE id = $1`,
+		channelID, JSONB[*ChannelWebhookState]{state},
+	)
+	if err != nil {
+		return fmt.Errorf("error updating channel webhook state: %w", err)
+	}
+	return nil
+}
+
+// ReceivingChannel is a channel that can receive messages, and how many it has recently
+type ReceivingChannel struct {
+	ID         ChannelID `db:"id"`
+	OrgID      OrgID     `db:"org_id"`
+	Received   int64     `db:"received"`    // incoming messages today and yesterday
+	HasProblem bool      `db:"has_problem"` // whether its webhook is known to have a problem
+}
+
+const sqlSelectReceivingChannels = `
+SELECT c.id, c.org_id, COALESCE(t.received, 0) AS received, COALESCE(c.sync_state->'webhook'->>'status', 'ok') != 'ok' AS has_problem
+  FROM channels_channel c
+  JOIN orgs_org o ON o.id = c.org_id
+  LEFT JOIN LATERAL (
+           SELECT SUM(count)::bigint AS received FROM channels_channeltally WHERE channel_id = c.id AND scope = ANY($2)
+       ) t ON TRUE
+ WHERE c.channel_type = $1 AND c.deleted_on IS NULL AND c.is_enabled AND c.role LIKE '%R%' AND o.deleted_on IS NULL AND o.status != 'S'
+ ORDER BY c.id`
+
+// GetReceivingChannels gets the enabled channels of the given type which can receive messages
+func GetReceivingChannels(ctx context.Context, db DBorTx, typ ChannelType, now time.Time) ([]*ReceivingChannel, error) {
+	scopes := []string{datedTallyScope("text:in", now), datedTallyScope("text:in", now.Add(-24*time.Hour))}
+
+	var channels []*ReceivingChannel
+	if err := db.SelectContext(ctx, &channels, sqlSelectReceivingChannels, typ, pq.Array(scopes)); err != nil {
+		return nil, fmt.Errorf("error querying receiving channels: %w", err)
+	}
+	return channels, nil
 }
