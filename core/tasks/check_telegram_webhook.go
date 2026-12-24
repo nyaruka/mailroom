@@ -17,7 +17,7 @@ func init() {
 	RegisterType(TypeCheckTelegramWebhook, func() Task { return &CheckTelegramWebhook{} })
 }
 
-// CheckTelegramWebhook is our task to check, and if necessary repair, a Telegram channel's webhook
+// CheckTelegramWebhook is our task to check a Telegram channel's webhook
 type CheckTelegramWebhook struct {
 	ChannelID models.ChannelID `json:"channel_id"`
 	LogAll    bool             `json:"log_all"`
@@ -45,7 +45,7 @@ func (t *CheckTelegramWebhook) Perform(ctx context.Context, rt *runtime.Runtime,
 	}
 
 	// a check that can't be completed, e.g. because Telegram is unavailable, will be made again by the cron
-	if _, _, err := telegram.CheckWebhook(ctx, rt, channel, t.LogAll); err != nil {
+	if _, err := telegram.CheckWebhook(ctx, rt, oa, channel, t.LogAll); err != nil {
 		slog.Warn("unable to check telegram webhook", "error", err, "channel_uuid", channel.UUID())
 	}
 	return nil

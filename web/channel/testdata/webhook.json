@@ -39,28 +39,7 @@
         }
     },
     {
-        "label": "repointed webhook is repaired",
-        "method": "POST",
-        "path": "/mi/channel/check_webhook",
-        "body": {
-            "org_id": 1,
-            "channel_id": 30000
-        },
-        "status": 200,
-        "response": {
-            "status": "ok",
-            "host": "",
-            "repaired": true
-        },
-        "db_assertions": [
-            {
-                "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
-                "returns": "ok"
-            }
-        ]
-    },
-    {
-        "label": "problems which can't be repaired are returned",
+        "label": "repointed webhook is reported but not changed",
         "method": "POST",
         "path": "/mi/channel/check_webhook",
         "body": {
@@ -70,13 +49,76 @@
         "status": 200,
         "response": {
             "status": "repointed",
-            "host": "example.com",
-            "repaired": false
+            "host": "push.example.org"
         },
         "db_assertions": [
             {
                 "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
                 "returns": "repointed"
+            },
+            {
+                "query": "SELECT count(*) FROM notifications_incident WHERE channel_id = 30000 AND ended_on IS NULL",
+                "returns": 1
+            }
+        ]
+    },
+    {
+        "label": "reconnect: channel must exist",
+        "method": "POST",
+        "path": "/mi/channel/reconnect_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 123456
+        },
+        "status": 400,
+        "response": {
+            "error": "no such channel"
+        }
+    },
+    {
+        "label": "reconnect: provider errors are returned",
+        "method": "POST",
+        "path": "/mi/channel/reconnect_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 30000
+        },
+        "status": 422,
+        "response": {
+            "error": "error setting webhook: unexpected response with status 502"
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
+                "returns": "repointed"
+            },
+            {
+                "query": "SELECT count(*) FROM notifications_incident WHERE channel_id = 30000 AND ended_on IS NULL",
+                "returns": 1
+            }
+        ]
+    },
+    {
+        "label": "reconnect: fixes the webhook",
+        "method": "POST",
+        "path": "/mi/channel/reconnect_webhook",
+        "body": {
+            "org_id": 1,
+            "channel_id": 30000
+        },
+        "status": 200,
+        "response": {
+            "status": "ok",
+            "host": ""
+        },
+        "db_assertions": [
+            {
+                "query": "SELECT sync_state->'webhook'->>'status' FROM channels_channel WHERE id = 30000",
+                "returns": "ok"
+            },
+            {
+                "query": "SELECT count(*) FROM notifications_incident WHERE channel_id = 30000 AND ended_on IS NULL",
+                "returns": 0
             }
         ]
     }

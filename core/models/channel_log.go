@@ -21,8 +21,9 @@ const (
 	ChannelLogTypeIVRStatus   svclogs.Type = "ivr_status"
 	ChannelLogTypeIVRHangup   svclogs.Type = "ivr_hangup"
 
-	ChannelLogTypeTemplateSync svclogs.Type = "template_sync"
-	ChannelLogTypeWebhookCheck svclogs.Type = "webhook_check"
+	ChannelLogTypeTemplateSync     svclogs.Type = "template_sync"
+	ChannelLogTypeWebhookCheck     svclogs.Type = "webhook_check"
+	ChannelLogTypeWebhookReconnect svclogs.Type = "webhook_reconnect"
 
 	channelLogDynamoTTL = time.Hour * 24 * 7 // 1 week
 )

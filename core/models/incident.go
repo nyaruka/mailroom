@@ -31,9 +31,10 @@ func (i IncidentID) MarshalJSON() ([]byte, error)  { return null.MarshalInt(i) }
 type IncidentType string
 
 const (
-	IncidentTypeOrgFlagged         IncidentType = "org:flagged"
-	IncidentTypeWebhooksUnhealthy  IncidentType = "webhooks:unhealthy"
-	IncidentTypeChannelOutdatedApp IncidentType = "channel:outdated_app"
+	IncidentTypeOrgFlagged          IncidentType = "org:flagged"
+	IncidentTypeWebhooksUnhealthy   IncidentType = "webhooks:unhealthy"
+	IncidentTypeChannelOutdatedApp  IncidentType = "channel:outdated_app"
+	IncidentTypeChannelNotReceiving IncidentType = "channel:not_receiving"
 )
 
 type Incident struct {
@@ -103,12 +104,34 @@ func IncidentChannelOutdatedApp(ctx context.Context, db DBorTx, oa *OrgAssets, c
 // EndChannelOutdatedAppIncidents ends any open outdated app incidents for the given channel, i.e. its device has been
 // updated.
 func EndChannelOutdatedAppIncidents(ctx context.Context, db DBorTx, channelID ChannelID) error {
+	return endChannelIncidents(ctx, db, IncidentTypeChannelOutdatedApp, channelID)
+}
+
+// IncidentChannelNotReceiving ensures there is an open incident for a channel whose provider is no longer sending it
+// its messages. It returns any notifications created for a newly started incident so the caller can publish them.
+func IncidentChannelNotReceiving(ctx context.Context, db DBorTx, oa *OrgAssets, channelID ChannelID) (IncidentID, []*Notification, error) {
+	return getOrCreateIncident(ctx, db, oa, &Incident{
+		OrgID:     oa.OrgID(),
+		Type:      IncidentTypeChannelNotReceiving,
+		StartedOn: dates.Now(),
+		Scope:     fmt.Sprintf("%d", channelID),
+		ChannelID: channelID,
+	})
+}
+
+// EndChannelNotReceivingIncidents ends any open not receiving incidents for the given channel, i.e. it's been
+// reconnected.
+func EndChannelNotReceivingIncidents(ctx context.Context, db DBorTx, channelID ChannelID) error {
+	return endChannelIncidents(ctx, db, IncidentTypeChannelNotReceiving, channelID)
+}
+
+func endChannelIncidents(ctx context.Context, db DBorTx, typ IncidentType, channelID ChannelID) error {
 	_, err := db.ExecContext(ctx,
 		`UPDATE notifications_incident SET ended_on = NOW() WHERE incident_type = $1 AND channel_id = $2 AND ended_on IS NULL`,
-		IncidentTypeChannelOutdatedApp, channelID,
+		typ, channelID,
 	)
 	if err != nil {
-		return fmt.Errorf("error ending channel outdated app incidents: %w", err)
+		return fmt.Errorf("error ending %s incidents: %w", typ, err)
 	}
 	return nil
 }

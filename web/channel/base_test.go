@@ -35,16 +35,16 @@ func TestSyncTemplates(t *testing.T) {
 	testsuite.RunWebTests(t, rt, "testdata/sync_templates.json")
 }
 
-func TestCheckWebhook(t *testing.T) {
+func TestWebhook(t *testing.T) {
 	_, rt := testsuite.Runtime(t)
 
 	rt.HTTP.Services.Transport, _ = testsuite.MockTransport(map[string][]*httpx.MockResponse{
 		"https://api.telegram.org/bot123:sesame/getWebhookInfo": {
 			httpx.NewMockResponse(502, nil, []byte(`bad gateway`)),
 			httpx.NewMockResponse(200, nil, []byte(`{"ok": true, "result": {"url": "https://push.example.org/bots/secret"}}`)),
-			httpx.NewMockResponse(200, nil, []byte(`{"ok": true, "result": {"url": "https://example.com/c/tg/b1f1c0de-5a3e-4d0c-9c1b-2f6a7e8d9c10/receive"}}`)),
 		},
 		"https://api.telegram.org/bot123:sesame/setWebhook": {
+			httpx.NewMockResponse(502, nil, []byte(`bad gateway`)),
 			httpx.NewMockResponse(200, nil, []byte(`{"ok": true, "result": true}`)),
 		},
 	})
@@ -53,5 +53,5 @@ func TestCheckWebhook(t *testing.T) {
 	ch := testdb.InsertChannel(t, rt, testdb.Org1, "TG", "Telegram", "mybot", []string{"telegram"}, "SR", map[string]any{"auth_token": "123:sesame", "callback_domain": "example.com"})
 	rt.DB.MustExec(`UPDATE channels_channel SET id = 30000 WHERE id = $1`, ch.ID)
 
-	testsuite.RunWebTests(t, rt, "testdata/check_webhook.json")
+	testsuite.RunWebTests(t, rt, "testdata/webhook.json")
 }

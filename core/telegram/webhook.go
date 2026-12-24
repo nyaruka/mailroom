@@ -1,4 +1,5 @@
-// Package telegram checks that Telegram bots still deliver their messages to the channels they're connected to.
+// Package telegram checks that Telegram bots still deliver their messages to their channels, and reconnects ones that
+// don't.
 package telegram
 
 import (
@@ -6,9 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -25,130 +26,172 @@ const (
 
 	configAuthToken = "auth_token"
 
-	errorRepointed    = "webhook_repointed"
-	errorRepairFailed = "webhook_repair_failed"
-	errorInvalidToken = "webhook_invalid_token"
+	errorRepointed       = "webhook_repointed"
+	errorReconnectFailed = "webhook_reconnect_failed"
+	errorInvalidToken    = "webhook_invalid_token"
 )
 
-// matches the path of any channel's webhook, on this or another installation
-var channelPathRegex = regexp.MustCompile(`/c/tg/([0-9a-f\-]{36})/receive/?$`)
-
-// CheckError is returned when Telegram couldn't tell us about a webhook
-type CheckError struct {
-	err error
+// ProviderError is returned when we can't get an answer from Telegram. That says nothing about whether a bot is still
+// connected to its channel, so what's recorded on the channel isn't changed.
+type ProviderError struct {
+	action string
+	err    error
 }
 
-func (e *CheckError) Error() string { return fmt.Sprintf("error getting webhook info: %s", e.err) }
-func (e *CheckError) Unwrap() error { return e.err }
+func (e *ProviderError) Error() string { return fmt.Sprintf("error %s: %s", e.action, e.err) }
+func (e *ProviderError) Unwrap() error { return e.err }
 
-// CheckWebhook checks that the given channel's bot has its webhook pointed at the channel, and tries to point it back
-// if not - to use a bot for something else, its channel has to be removed. Problems are recorded on the channel and its logs. Not being able to get an answer from Telegram isn't
-// evidence of a problem, so is returned as an error and changes nothing. If logAll isn't set then a problem which is
-// already recorded, and which there's no attempt to repair, isn't logged again. Returns the state of the webhook now, and
-// whether it had to be pointed back at the channel.
-func CheckWebhook(ctx context.Context, rt *runtime.Runtime, channel *models.Channel, logAll bool) (*models.ChannelWebhookState, bool, error) {
-	token := channel.Config().GetString(configAuthToken, "")
-	if token == "" {
-		return nil, false, fmt.Errorf("missing %s in channel config", configAuthToken)
-	}
-
-	prev, err := models.GetChannelWebhookState(ctx, rt.DB, channel.ID())
+// CheckWebhook checks that the given channel's bot has its webhook pointed at the channel, and records what it finds on
+// the channel. It never changes the webhook, as whoever changed it may have meant to - see ReconnectWebhook.
+//
+// Newly found and newly fixed problems are logged. One which is already recorded isn't logged again unless logAll is set.
+func CheckWebhook(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channel *models.Channel, logAll bool) (*models.ChannelWebhookState, error) {
+	c, err := newClient(rt, channel, models.ChannelLogTypeWebhookCheck)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-
-	clog := models.NewChannelLog(models.ChannelLogTypeWebhookCheck, channel, []string{token})
-	c := &client{http: rt.HTTP.Services, token: token, clog: clog}
-	now := dates.Now()
-
-	state := &models.ChannelWebhookState{Status: models.ChannelWebhookOK}
-	attemptedRepair := false
 
 	var info struct {
 		URL string `json:"url"`
 	}
 	valid, err := c.call(ctx, "getWebhookInfo", nil, &info)
 	if err != nil {
-		return nil, false, &CheckError{err}
+		return nil, &ProviderError{"getting webhook info", err}
 	}
+
+	state := &models.ChannelWebhookState{Status: models.ChannelWebhookOK}
 
 	if !valid {
 		state.Status = models.ChannelWebhookInvalidToken
-	} else if connectedTo := channelPathRegex.FindStringSubmatch(info.URL); connectedTo == nil || connectedTo[1] != string(channel.UUID()) {
+	} else if !isChannelURL(info.URL, channel) {
 		state.Status = models.ChannelWebhookRepointed
 		state.Host = hostOf(info.URL)
 
 		if info.URL == "" {
-			clog.Error(&svclogs.Error{Code: errorRepointed, Message: "Bot's webhook has been removed."})
+			c.clog.Error(&svclogs.Error{Code: errorRepointed, Message: "Bot's webhook has been removed."})
 		} else {
-			clog.Error(&svclogs.Error{Code: errorRepointed, Message: fmt.Sprintf("Bot's webhook has been changed to %s.", state.Host)})
-		}
-
-		if connectedTo != nil {
-			// the bot has been connected to another channel, which would take it back from us in the same way
-			clog.Error(&svclogs.Error{Code: errorRepairFailed, Message: "Not changing webhook back because bot is connected to another channel."})
-		} else {
-			attemptedRepair = true
-
-			valid, err := c.call(ctx, "setWebhook", url.Values{"url": {receiveURL(rt.Config, channel)}}, nil)
-			if err != nil {
-				clog.Error(&svclogs.Error{Code: errorRepairFailed, Message: fmt.Sprintf("Unable to change webhook back: %s", err)})
-			} else if !valid {
-				state.Status = models.ChannelWebhookInvalidToken
-				state.Host = ""
-			} else {
-				state.Status = models.ChannelWebhookOK
-				state.Host = ""
-			}
+			c.clog.Error(&svclogs.Error{Code: errorRepointed, Message: fmt.Sprintf("Bot's webhook has been changed to %s.", state.Host)})
 		}
 	}
+
+	return record(ctx, rt, oa, channel, c.clog, state, logAll, false)
+}
+
+// ReconnectWebhook points the webhook of the given channel's bot at the channel, whatever it points at now.
+func ReconnectWebhook(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channel *models.Channel) (*models.ChannelWebhookState, error) {
+	c, err := newClient(rt, channel, models.ChannelLogTypeWebhookReconnect)
+	if err != nil {
+		return nil, err
+	}
+
+	valid, err := c.call(ctx, "setWebhook", url.Values{"url": {receiveURL(rt.Config, channel)}}, nil)
+	if err != nil {
+		c.clog.Error(&svclogs.Error{Code: errorReconnectFailed, Message: fmt.Sprintf("Unable to change webhook: %s", err)})
+
+		if err := queueLog(rt, c.clog); err != nil {
+			return nil, err
+		}
+		return nil, &ProviderError{"setting webhook", err}
+	}
+
+	state := &models.ChannelWebhookState{Status: models.ChannelWebhookOK}
+	if !valid {
+		state.Status = models.ChannelWebhookInvalidToken
+	}
+
+	return record(ctx, rt, oa, channel, c.clog, state, true, true)
+}
+
+// records the state of a channel's webhook on the channel, along with an incident for as long as there's a problem
+func record(ctx context.Context, rt *runtime.Runtime, oa *models.OrgAssets, channel *models.Channel, clog *models.ChannelLog, state *models.ChannelWebhookState, logProblem, logOK bool) (*models.ChannelWebhookState, error) {
+	// the calls may have used up our context but what they did or found still needs recording
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+
+	prev, err := models.GetChannelWebhookState(ctx, rt.DB, channel.ID())
+	if err != nil {
+		return nil, err
+	}
+	if prev == nil {
+		prev = &models.ChannelWebhookState{Status: models.ChannelWebhookOK}
+	}
+
+	isOK := state.Status == models.ChannelWebhookOK
+	changed := state.Status != prev.Status
 
 	if state.Status == models.ChannelWebhookInvalidToken {
 		clog.Error(&svclogs.Error{Code: errorInvalidToken, Message: "Bot's token is no longer valid."})
 	}
 
-	prevStatus := models.ChannelWebhookOK
-	if prev != nil {
-		prevStatus = prev.Status
-	}
-	changed := state.Status != prevStatus
-
-	if state.Status != models.ChannelWebhookOK {
-		state.Since = &now
-		if !changed && prev.Since != nil {
-			state.Since = prev.Since
+	if changed || (isOK && logOK) || (!isOK && logProblem) {
+		if err := queueLog(rt, clog); err != nil {
+			return nil, err
 		}
 	}
 
-	if attemptedRepair || changed || (state.Status != models.ChannelWebhookOK && logAll) {
-		clog.End()
-
-		if _, err := rt.Dynamo.Main.Queue(clog); err != nil {
-			return nil, false, fmt.Errorf("error queuing webhook check channel log: %w", err)
+	if isOK {
+		// nothing to record about a channel which was and still is fine
+		if !changed {
+			return state, nil
 		}
+
+		// done before the state is updated, so that if this fails, the next check still sees a change
+		if err := models.EndChannelNotReceivingIncidents(ctx, rt.DB, channel.ID()); err != nil {
+			return nil, err
+		}
+		if err := models.UpdateChannelWebhookState(ctx, rt.DB, channel.ID(), state); err != nil {
+			return nil, err
+		}
+		return state, nil
 	}
 
-	// nothing new to record about a channel which was and still is fine
-	if !attemptedRepair && !changed && state.Status == models.ChannelWebhookOK {
-		return state, false, nil
+	now := dates.Now()
+	state.Since = &now
+	if prev.Since != nil {
+		state.Since = prev.Since
 	}
 
-	// the calls may have used up our context but we still want to record a repair
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
-
-	if err := models.UpdateChannelWebhookState(recordCtx, rt.DB, channel.ID(), state); err != nil {
-		return nil, false, err
+	if err := models.UpdateChannelWebhookState(ctx, rt.DB, channel.ID(), state); err != nil {
+		return nil, err
 	}
 
-	return state, attemptedRepair && state.Status == models.ChannelWebhookOK, nil
+	_, notifications, err := models.IncidentChannelNotReceiving(ctx, rt.DB, oa, channel.ID())
+	if err != nil {
+		return nil, fmt.Errorf("error creating not receiving incident: %w", err)
+	}
+
+	// best effort as the notifications themselves have been saved
+	if err := models.PublishNotifications(ctx, rt, oa, notifications); err != nil {
+		slog.Error("error publishing incident notifications", "error", err, "channel_uuid", channel.UUID())
+	}
+
+	return state, nil
+}
+
+func queueLog(rt *runtime.Runtime, clog *models.ChannelLog) error {
+	clog.End()
+
+	if _, err := rt.Dynamo.Main.Queue(clog); err != nil {
+		return fmt.Errorf("error queuing webhook channel log: %w", err)
+	}
+	return nil
+}
+
+// whether the given webhook URL is the given channel's - on any domain, as installations can have several and a channel
+// connected on one that's since been changed can still be receiving its messages
+func isChannelURL(rawURL string, channel *models.Channel) bool {
+	return strings.HasSuffix(strings.TrimSuffix(rawURL, "/"), receivePath(channel))
+}
+
+func receivePath(channel *models.Channel) string {
+	return fmt.Sprintf("/c/tg/%s/receive", channel.UUID())
 }
 
 // gets the URL on which courier receives messages for the given channel
 func receiveURL(cfg *runtime.Config, channel *models.Channel) string {
 	domain := channel.Config().GetString(models.ChannelConfigCallbackDomain, cfg.Domain)
 
-	return fmt.Sprintf("https://%s/c/tg/%s/receive", domain, channel.UUID())
+	return "https://" + domain + receivePath(channel)
 }
 
 // only the host of somebody else's webhook is recorded as the rest of its URL can contain credentials
@@ -164,6 +207,15 @@ type client struct {
 	http  *http.Client
 	token string
 	clog  *models.ChannelLog
+}
+
+func newClient(rt *runtime.Runtime, channel *models.Channel, logType svclogs.Type) (*client, error) {
+	token := channel.Config().GetString(configAuthToken, "")
+	if token == "" {
+		return nil, fmt.Errorf("missing %s in channel config", configAuthToken)
+	}
+
+	return &client{http: rt.HTTP.Services, token: token, clog: models.NewChannelLog(logType, channel, []string{token})}, nil
 }
 
 // makes a call to the bot API, returning false if the bot's token isn't valid

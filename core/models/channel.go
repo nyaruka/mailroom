@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/nyaruka/gocommon/dbutil"
 	"github.com/nyaruka/gocommon/i18n"
 	"github.com/nyaruka/goflow/assets"
@@ -381,26 +380,29 @@ func UpdateChannelWebhookState(ctx context.Context, db DBorTx, channelID Channel
 type ReceivingChannel struct {
 	ID         ChannelID `db:"id"`
 	OrgID      OrgID     `db:"org_id"`
-	Received   int64     `db:"received"`    // incoming messages today and yesterday
+	Today      int64     `db:"today"`       // incoming messages so far today
+	Yesterday  int64     `db:"yesterday"`   // incoming messages yesterday
 	HasProblem bool      `db:"has_problem"` // whether its webhook is known to have a problem
 }
 
 const sqlSelectReceivingChannels = `
-SELECT c.id, c.org_id, COALESCE(t.received, 0) AS received, COALESCE(c.sync_state->'webhook'->>'status', 'ok') != 'ok' AS has_problem
+SELECT c.id, c.org_id, COALESCE(t.today, 0) AS today, COALESCE(t.yesterday, 0) AS yesterday, COALESCE(c.sync_state->'webhook'->>'status', 'ok') != 'ok' AS has_problem
   FROM channels_channel c
   JOIN orgs_org o ON o.id = c.org_id
   LEFT JOIN LATERAL (
-           SELECT SUM(count)::bigint AS received FROM channels_channeltally WHERE channel_id = c.id AND scope = ANY($2)
+           SELECT SUM(count) FILTER (WHERE scope = $2)::bigint AS today, SUM(count) FILTER (WHERE scope = $3)::bigint AS yesterday
+             FROM channels_channeltally
+            WHERE channel_id = c.id AND scope IN ($2, $3)
        ) t ON TRUE
  WHERE c.channel_type = $1 AND c.deleted_on IS NULL AND c.is_enabled AND c.role LIKE '%R%' AND o.deleted_on IS NULL AND o.status != 'S'
  ORDER BY c.id`
 
 // GetReceivingChannels gets the enabled channels of the given type which can receive messages
 func GetReceivingChannels(ctx context.Context, db DBorTx, typ ChannelType, now time.Time) ([]*ReceivingChannel, error) {
-	scopes := []string{datedTallyScope("text:in", now), datedTallyScope("text:in", now.Add(-24*time.Hour))}
+	today, yesterday := datedTallyScope("text:in", now), datedTallyScope("text:in", now.Add(-24*time.Hour))
 
 	var channels []*ReceivingChannel
-	if err := db.SelectContext(ctx, &channels, sqlSelectReceivingChannels, typ, pq.Array(scopes)); err != nil {
+	if err := db.SelectContext(ctx, &channels, sqlSelectReceivingChannels, typ, today, yesterday); err != nil {
 		return nil, fmt.Errorf("error querying receiving channels: %w", err)
 	}
 	return channels, nil
