@@ -1,3 +1,6 @@
+## v26.3.210 (2026-12-28)
+ * Fix deadlock between ticket replies and ticket changes (#1515)
+
 ## v26.3.209 (2026-12-23)
  * Limit how long IVR callbacks wait for recordings to download
  * Keep IVR callback logs linked when providers disconnect
