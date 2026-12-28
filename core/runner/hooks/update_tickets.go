@@ -14,7 +14,9 @@ var UpdateTickets runner.PreCommitHook = &updateTickets{}
 
 type updateTickets struct{}
 
-func (h *updateTickets) Order() int { return 10 }
+// after InsertTickets so tickets opened in the same scene have ids, and after UpdateTicketFires so that, as for replies,
+// a ticket's fire is always locked before the ticket itself, since locking them in different orders can deadlock
+func (h *updateTickets) Order() int { return 11 }
 
 func (h *updateTickets) Execute(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, oa *models.OrgAssets, scenes map[*runner.Scene][]any) error {
 	tickets := make([]*models.Ticket, 0, len(scenes))
