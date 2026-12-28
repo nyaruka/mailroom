@@ -4,13 +4,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nyaruka/gocommon/dbutil/assertdb"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/core"
 	"github.com/nyaruka/goflow/flows/modifiers"
 	"github.com/nyaruka/mailroom/v26/core/models"
 	"github.com/nyaruka/mailroom/v26/core/runner"
+	"github.com/nyaruka/mailroom/v26/core/runner/hooks"
 	"github.com/nyaruka/mailroom/v26/testsuite"
 	"github.com/nyaruka/mailroom/v26/testsuite/testdb"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +24,11 @@ func TestTicketReplyDuringClose(t *testing.T) {
 
 	oa, err := models.GetOrgAssets(ctx, rt, testdb.Org1.ID)
 	require.NoError(t, err)
+
+	// the reply below is made without its hooks, so check that they'd lock in the same order
+	assert.Less(t, hooks.UpdateTicketFires.Order(), hooks.RecordTicketReplies.Order())
+	assert.Less(t, hooks.UpdateTicketFires.Order(), hooks.UpdateTickets.Order())
+	assert.Less(t, hooks.InsertTickets.Order(), hooks.UpdateTickets.Order())
 
 	// repeated because hooks with the same order run in a random order
 	for range 10 {
@@ -53,5 +61,9 @@ func TestTicketReplyDuringClose(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, tx.Commit())
 		require.NoError(t, <-closed)
+
+		// both the reply and the close took effect
+		assertdb.Query(t, rt.DB, `SELECT status, replied_on IS NOT NULL AS replied FROM tickets_ticket WHERE id = $1`, ticket.ID).Columns(map[string]any{"status": "C", "replied": true})
+		assertdb.Query(t, rt.DB, `SELECT count(*) FROM contacts_contactfire WHERE contact_id = $1 AND fire_type = 'K'`, testdb.Ann.ID).Returns(0)
 	}
 }
